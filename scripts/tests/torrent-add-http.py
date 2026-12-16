@@ -88,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(body=b"<caps/>")
             elif query.get("q") == ["cross-origin"]:
                 self.redirect(f"http://127.0.0.1:{external.server_port}/public?token=tracker-token")
-            elif query.get("q") == ["film + title"]:
+            elif query.get("q") in (["film + title"], ["different title"]):
                 def item(name, link):
                     return (
                         f'<item><title>{name}</title><guid>{name}</guid><enclosure url="{link}"/>'

@@ -14,7 +14,7 @@ final class SearchViewModel: ObservableObject {
     @Published var apiKey: String
     @Published var query = ""
     @Published private(set) var catalogContext: CatalogTorrentContext?
-    @Published var linkCatalogMetadata = true
+    @Published private(set) var linkCatalogMetadata = true
     @Published var playbackTorrent: NativeTorrent?
     @Published private(set) var mode: TorrentSearchMode = .torrentSearch
     @Published private(set) var enabledProviders = Set(TorrentSearchProvider.allCases)
@@ -68,6 +68,8 @@ final class SearchViewModel: ObservableObject {
     private var searchRevision = 0
     private var activeSearchQuery: String?
     private var directQuery = ""
+    private var searchMatchesCatalogQuery = false
+    private var linkMetadataForCatalogQueries = true
     private var resultJackettConfiguration: JackettConfiguration?
     private var addedHashes: [String: String] = [:]
 
@@ -257,7 +259,7 @@ final class SearchViewModel: ObservableObject {
         if catalogContext == nil { directQuery = query }
         invalidateSearch()
         catalogContext = context
-        linkCatalogMetadata = true
+        linkMetadataForCatalogQueries = true
         query = context.queries.first ?? ""
         search(language: language)
     }
@@ -267,6 +269,13 @@ final class SearchViewModel: ObservableObject {
         invalidateSearch()
         catalogContext = nil
         query = directQuery
+    }
+
+    func setLinkCatalogMetadata(_ enabled: Bool) {
+        linkCatalogMetadata = enabled
+        if searchMatchesCatalogQuery {
+            linkMetadataForCatalogQueries = enabled
+        }
     }
 
     func search(language: AppLanguage) {
@@ -282,6 +291,8 @@ final class SearchViewModel: ObservableObject {
         let jackettCandidates = self.jackettCandidates
         let usesAutomaticJackett = automaticJackett
         let catalogQueries = catalogContext?.queries ?? []
+        searchMatchesCatalogQuery = catalogQueries.contains { $0.caseInsensitiveCompare(value) == .orderedSame }
+        linkCatalogMetadata = searchMatchesCatalogQuery && linkMetadataForCatalogQueries
         let searchQueries = catalogQueries.first == value ? catalogQueries : [value]
         activeSearchQuery = value
         isSearching = true

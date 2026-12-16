@@ -224,9 +224,10 @@ struct ServerStatusSidebarView: View {
         guard mainModel.isServerAvailable else {
             return SpeedFormatter.string(bytesPerSecond: 0, unit: mainModel.speedUnit)
         }
-        return mainModel.currentSpeedText.isEmpty
+        let currentSpeed = mainModel.sidebarSpeed.text
+        return currentSpeed.isEmpty
             ? SpeedFormatter.string(bytesPerSecond: 0, unit: mainModel.speedUnit)
-            : mainModel.currentSpeedText
+            : currentSpeed
     }
 
     private var speedHelp: String {

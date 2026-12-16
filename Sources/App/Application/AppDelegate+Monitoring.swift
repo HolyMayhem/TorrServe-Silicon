@@ -158,12 +158,16 @@ extension AppDelegate {
 
         consecutiveServerConnectionFailures += 1
         guard consecutiveServerConnectionFailures >= 2 else { return }
-        mainWindowModel.serverConnectionIssue = issue
+        if mainWindowModel.serverConnectionIssue != issue {
+            mainWindowModel.serverConnectionIssue = issue
+        }
     }
 
     func clearServerConnectionIssue() {
         consecutiveServerConnectionFailures = 0
-        mainWindowModel.serverConnectionIssue = nil
+        if mainWindowModel.serverConnectionIssue != nil {
+            mainWindowModel.serverConnectionIssue = nil
+        }
     }
 
     func updateSpeedMonitor(for state: TorrServerProcessController.State) {
@@ -314,30 +318,26 @@ extension AppDelegate {
             bytesPerSecond: 0,
             unit: currentSpeedDisplayUnit
         )
-        mainWindowModel.currentSpeedText = speedText
-        popoverModel.speedText = speedText
-        popoverModel.speedSamples = speedHistory
+        if mainWindowModel.sidebarSpeed.text != speedText {
+            mainWindowModel.sidebarSpeed.text = speedText
+        }
+        if popoverModel.speedText != speedText { popoverModel.speedText = speedText }
+        if popoverModel.speedSamples != speedHistory { popoverModel.speedSamples = speedHistory }
 
         let shouldShowSpeed = isSpeedDisplayEnabled
             && isServerRunning
             && (currentSpeedBytesPerSecond ?? 0) > 0
-        let title = shouldShowSpeed
-            ? currentSpeedBytesPerSecond.map {
-                SpeedFormatter.string(
-                    bytesPerSecond: $0,
-                    unit: currentSpeedDisplayUnit
-                )
-            } ?? ""
-            : ""
+        let title = shouldShowSpeed ? speedText : ""
+        let itemLength = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        if statusItem.length != itemLength { statusItem.length = itemLength }
 
-        statusItem.length = title.isEmpty
-            ? NSStatusItem.squareLength
-            : NSStatusItem.variableLength
-        statusItem.button?.image = MenuBarIcon.makeImage()
-        statusItem.button?.title = title.isEmpty ? "" : "\(title) "
-        statusItem.button?.toolTip = title.isEmpty
-            ? "TorrServer"
-            : "TorrServer · \(title)"
+        if let button = statusItem.button {
+            if button.image == nil { button.image = MenuBarIcon.makeImage() }
+            let buttonTitle = title.isEmpty ? "" : "\(title) "
+            if button.title != buttonTitle { button.title = buttonTitle }
+            let toolTip = title.isEmpty ? "TorrServer" : "TorrServer · \(title)"
+            if button.toolTip != toolTip { button.toolTip = toolTip }
+        }
     }
 
     static func formatFileSize(_ bytes: Int64) -> String {

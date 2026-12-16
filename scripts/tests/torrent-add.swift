@@ -311,9 +311,42 @@ private enum Checks {
         try check(additions.count == 2 && additions[1].1 == item.id && model.playbackTorrent?.hash == "fixture-hash",
                   "Catalog add lost the library notification, metadata or playback")
 
+        model.query = "different title"
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        guard let customResult = model.results.first(where: { $0.title == "Magnet" }) else {
+            throw TestFailure("Jackett result missing from the custom query")
+        }
+        model.add(customResult, language: .english, serverIsRunning: true)
+        try await waitUntil { model.addingResultID == nil }
+        try check(additions.count == 3 && additions[2].1 == nil,
+                  "A custom query inherited the previous catalog title")
+
+        model.query = item.title
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        try check(model.linkCatalogMetadata, "Returning to the catalog query did not restore metadata linking")
+        guard let restoredResult = model.results.first(where: { $0.title == "Relative" }) else {
+            throw TestFailure("Jackett result missing after returning to the catalog query")
+        }
+        model.add(restoredResult, language: .english, serverIsRunning: true, watch: true)
+        try await waitUntil { model.addingResultID == nil }
+        try check(additions.count == 4 && additions[3].1 == item.id,
+                  "Returning to the catalog query did not send its metadata to the library")
+
+        model.setLinkCatalogMetadata(false)
+        model.query = "different title"
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        model.setLinkCatalogMetadata(true)
+        model.query = item.title
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        try check(!model.linkCatalogMetadata, "Returning to the catalog query replaced a manual opt-out")
+
         model.add(release(origin + "/html"), language: .russian, serverIsRunning: true)
         try await waitUntil { model.addingResultID == nil }
-        try check(additions.count == 2 && model.alert?.message.contains("веб-страниц") == true,
+        try check(additions.count == 4 && model.alert?.message.contains("веб-страниц") == true,
                   "Invalid torrent reached the library or lost its localized error")
         print("SearchViewModel and media catalog addition checks passed")
     }

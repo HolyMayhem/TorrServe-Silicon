@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 struct AppScrollContentMask: View {
@@ -58,6 +59,27 @@ struct AppScrollMetrics: Equatable {
             contentLength = geometry.contentSize.width
             containerLength = geometry.containerSize.width
         }
+    }
+}
+
+// Scroll geometry changes every frame. Only the indicator observes these values.
+@Observable final class AppScrollIndicatorState {
+    var metrics = AppScrollMetrics.zero
+    var isVisible = false
+}
+
+struct AppScrollIndicatorOverlay: View {
+    let state: AppScrollIndicatorState
+    let topInset: CGFloat
+    let bottomInset: CGFloat
+
+    var body: some View {
+        AppScrollIndicator(
+            metrics: state.metrics,
+            topInset: topInset,
+            bottomInset: bottomInset,
+            isVisible: state.isVisible
+        )
     }
 }
 

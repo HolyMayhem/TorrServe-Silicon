@@ -1,22 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct CompactLibraryHeaderHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-struct CompactLibraryFooterHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 enum LibraryKeyboardCommand: Equatable {
     case delete, play, paste, selectAll, deselectAll, copyStream, previous, next, escape
 

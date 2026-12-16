@@ -3,7 +3,7 @@ import SwiftUI
 struct CatalogView: View {
     @ObservedObject var mainModel: MainWindowModel
     @ObservedObject var searchModel: SearchViewModel
-    @ObservedObject var libraryModel: LibraryViewModel
+    let libraryModel: LibraryViewModel
     @State private var showsTorrentSearch = false
     @FocusState private var catalogSearchFocused: Bool
     @State private var searchInput = ""
