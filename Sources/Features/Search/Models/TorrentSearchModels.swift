@@ -62,6 +62,7 @@ struct TorrentSearchSourceOutcome: Sendable {
     let name: String
     let results: [JackettSearchResult]
     let error: String?
+    var jackettConfiguration: JackettConfiguration? = nil
 }
 
 protocol TorrentSearchServing: Sendable {
