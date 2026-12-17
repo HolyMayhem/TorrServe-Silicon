@@ -115,6 +115,32 @@ struct LibraryDisplayModePicker: View {
     }
 }
 
+struct TorrentPlaylistMenu: View {
+    let torrent: NativeTorrent
+    @ObservedObject var model: LibraryViewModel
+    let language: AppLanguage
+    let start: PlaybackPlaylist.Start
+
+    var body: some View {
+        Menu {
+            ForEach(model.playlistPlayerChoices) { choice in
+                Button(choice.title(language: language)) {
+                    Task {
+                        await model.openPlaylist(
+                            for: torrent,
+                            from: start,
+                            using: choice,
+                            language: language
+                        )
+                    }
+                }
+            }
+        } label: {
+            Label(start.title(language: language), systemImage: start.systemImage)
+        }
+    }
+}
+
 struct TorrentContextMenu: View {
     let torrent: NativeTorrent
     @ObservedObject var model: LibraryViewModel
@@ -141,6 +167,17 @@ struct TorrentContextMenu: View {
             Label(texts.openInAnotherPlayer, systemImage: "play.rectangle")
         }
         .disabled(torrent.playableFiles.isEmpty)
+
+        if torrent.playableFiles.count > 1 {
+            ForEach(PlaybackPlaylist.Start.allCases, id: \.self) { start in
+                TorrentPlaylistMenu(
+                    torrent: torrent,
+                    model: model,
+                    language: language,
+                    start: start
+                )
+            }
+        }
 
         offlineDownloadActions
 

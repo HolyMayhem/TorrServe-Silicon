@@ -27,7 +27,8 @@ enum ExternalPlayerLauncher {
     static func open(
         _ streamURL: URL,
         using choice: ExternalPlayerChoice,
-        customPlayerPath: String
+        customPlayerPath: String,
+        onFailure: ((Error) -> Void)? = nil
     ) throws {
         if choice == .systemDefault {
             guard NSWorkspace.shared.open(streamURL) else {
@@ -78,6 +79,7 @@ enum ExternalPlayerLauncher {
         ) { _, error in
             if let error {
                 NSLog("Could not open stream in player: %@", error.localizedDescription)
+                onFailure?(error)
             }
         }
     }

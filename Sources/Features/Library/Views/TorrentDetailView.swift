@@ -211,9 +211,26 @@ struct TorrentDetailView: View {
             Label(texts.files, systemImage: "list.bullet.rectangle")
                 .font(.headline)
             Spacer()
-            Text(texts.fileActionsHint)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            if torrent.playableFiles.count > 1 {
+                ForEach(PlaybackPlaylist.Start.allCases, id: \.self) { start in
+                    Button {
+                        let choice = model.playerChoice
+                        Task {
+                            await model.openPlaylist(
+                                for: torrent,
+                                from: start,
+                                using: choice,
+                                language: language
+                            )
+                        }
+                    } label: {
+                        Label(start.title(language: language), systemImage: start.systemImage)
+                            .lineLimit(1)
+                    }
+                    .controlSize(.small)
+                    .help(start.title(language: language))
+                }
+            }
         }
     }
 
@@ -379,6 +396,7 @@ struct TorrentFileRow: View {
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(file.displayName)
                 Text(LibraryFormat.fileSize(file.length))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
