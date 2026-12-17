@@ -29,6 +29,7 @@ final class JackettTorznabParser: NSObject, XMLParserDelegate {
     private var elementName = ""
     private var characters = ""
     private var parserError: Error?
+    private var rootElement: String?
 
     init(data: Data) {
         self.data = data
@@ -41,6 +42,9 @@ final class JackettTorznabParser: NSObject, XMLParserDelegate {
             throw parserError
                 ?? parser.parserError
                 ?? AppError("Jackett returned invalid XML.")
+        }
+        guard rootElement == "rss" else {
+            throw AppError("Jackett returned an unexpected response.")
         }
         return results
     }
@@ -69,6 +73,7 @@ final class JackettTorznabParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?,
         attributes attributeDict: [String: String] = [:]
     ) {
+        if rootElement == nil { rootElement = elementName }
         self.elementName = elementName
         characters = ""
 

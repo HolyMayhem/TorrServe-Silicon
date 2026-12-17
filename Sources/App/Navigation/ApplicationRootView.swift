@@ -28,7 +28,7 @@ struct ApplicationRootView: View {
                 libraryModel: libraryModel,
                 selection: selection
             )
-            .navigationSplitViewColumnWidth(min: 210, ideal: 210, max: 210)
+            .navigationSplitViewColumnWidth(ideal: 210)
         } detail: {
             VStack(spacing: 0) {
                 if !catalogIsActive {
@@ -57,7 +57,6 @@ struct ApplicationRootView: View {
             )
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 900, minHeight: 560)
         .background(SettingsVisualStyle.windowBackground)
         .sheet(isPresented: $libraryModel.showsPlayerSetup) {
             PlayerSetupView(
@@ -67,7 +66,6 @@ struct ApplicationRootView: View {
         }
         .onChange(of: mainModel.selectedSection, initial: true) { _, section in
             if section == .search { hasOpenedCatalog = true }
-            mainModel.onSectionChanged?(section)
         }
         .onChange(of: mainModel.showsOfflineSection) { _, visible in
             if !visible, mainModel.selectedSection == .offline {

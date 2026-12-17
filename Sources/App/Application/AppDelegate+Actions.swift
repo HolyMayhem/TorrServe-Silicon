@@ -403,7 +403,6 @@ extension AppDelegate {
         if window == nil {
             buildWindow()
         }
-        window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

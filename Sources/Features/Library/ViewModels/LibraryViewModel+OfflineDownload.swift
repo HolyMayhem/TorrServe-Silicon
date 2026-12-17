@@ -75,7 +75,8 @@ extension LibraryViewModel {
     }
 
     func offlineDownloadedFile(in torrent: NativeTorrent) -> NativeTorrentFile? {
-        torrent.playableFiles.first { file in
+        guard hasCompletedOfflineDownloads else { return nil }
+        return torrent.playableFiles.first { file in
             guard let sourceURL = api.streamURL(torrent: torrent, file: file) else {
                 return false
             }
@@ -130,7 +131,8 @@ extension LibraryViewModel {
             }
             return offlineDownloadManager.state
         }
-        guard let sourceURL = api.streamURL(torrent: torrent, file: file),
+        guard hasCompletedOfflineDownloads,
+              let sourceURL = api.streamURL(torrent: torrent, file: file),
               let destinationURL = offlineDownloadManager.completedDestination(
                 sourceURL: sourceURL,
                 expectedLength: file.length
@@ -138,6 +140,11 @@ extension LibraryViewModel {
             return nil
         }
         return .completed(destinationURL)
+    }
+
+    private var hasCompletedOfflineDownloads: Bool {
+        if case .completed = offlineDownloadManager.state { return true }
+        return !offlineDownloadManager.completedDownloads.isEmpty
     }
 
     func offlineDownloadIsUnavailable(
@@ -305,7 +312,8 @@ extension LibraryViewModel {
         torrent: NativeTorrent,
         file: NativeTorrentFile
     ) -> Bool {
-        guard let sourceURL = api.streamURL(torrent: torrent, file: file) else {
+        guard offlineDownloadManager.currentRequest != nil || !offlineDownloadManager.queuedRequests.isEmpty,
+              let sourceURL = api.streamURL(torrent: torrent, file: file) else {
             return false
         }
         return offlineDownloadManager.containsRequest(

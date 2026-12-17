@@ -9,13 +9,6 @@ struct TorrentDetailView: View {
     let language: AppLanguage
     let translationMode: OverviewTranslationMode
 
-    @State private var filesHeaderOverlayHeight: CGFloat = 38
-    @State private var filesScrollMetrics = AppScrollMetrics.zero
-    @State private var filesScrollIndicatorIsVisible = false
-
-    private let filesScrollEdgeFadeHeight: CGFloat = 17
-    private let filesTrailingExtension: CGFloat = 14
-
     private var texts: LibraryTexts {
         LibraryTexts(language: language)
     }
@@ -146,7 +139,8 @@ struct TorrentDetailView: View {
     }
 
     private var filesSection: some View {
-        ZStack {
+        VStack(spacing: 6) {
+            filesHeader
             if torrent.allFiles.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView()
@@ -156,8 +150,6 @@ struct TorrentDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, filesHeaderOverlayHeight)
-                .padding(.trailing, filesTrailingExtension)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 6) {
@@ -207,47 +199,11 @@ struct TorrentDetailView: View {
                             )
                         }
                     }
-                    .padding(.top, filesHeaderOverlayHeight)
-                    .padding(.trailing, filesTrailingExtension)
                     .padding(.vertical, 2)
-                    .background {
-                        AppNativeScrollIndicatorHider()
-                    }
+                    .padding(.trailing, 4)
                 }
-                .scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: AppScrollMetrics.self) { geometry in
-                    AppScrollMetrics(geometry)
-                } action: { _, metrics in
-                    filesScrollMetrics = metrics
-                }
-                .onScrollPhaseChange { _, phase in
-                    withAnimation(.easeOut(duration: phase.isScrolling ? 0.08 : 0.24)) {
-                        filesScrollIndicatorIsVisible = phase.isScrolling
-                    }
-                }
-                .mask {
-                    AppScrollContentMask(
-                        topInset: filesHeaderOverlayHeight,
-                        bottomInset: 0,
-                        fadeLength: filesScrollEdgeFadeHeight
-                    )
-                }
-                .overlay {
-                    AppScrollIndicator(
-                        metrics: filesScrollMetrics,
-                        topInset: filesHeaderOverlayHeight,
-                        bottomInset: 4,
-                        isVisible: filesScrollIndicatorIsVisible
-                    )
-                }
-            }
-
-            VStack(spacing: 0) {
-                filesHeader
-                Spacer(minLength: 0)
             }
         }
-        .padding(.trailing, -filesTrailingExtension)
     }
 
     private var filesHeader: some View {
@@ -255,23 +211,26 @@ struct TorrentDetailView: View {
             Label(texts.files, systemImage: "list.bullet.rectangle")
                 .font(.headline)
             Spacer()
-            Text(texts.fileActionsHint)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.bottom, filesScrollEdgeFadeHeight)
-        .padding(.trailing, filesTrailingExtension)
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: TorrentFilesHeaderHeightKey.self,
-                    value: proxy.size.height
-                )
+            if torrent.playableFiles.count > 1 {
+                ForEach(PlaybackPlaylist.Start.allCases, id: \.self) { start in
+                    Button {
+                        let choice = model.playerChoice
+                        Task {
+                            await model.openPlaylist(
+                                for: torrent,
+                                from: start,
+                                using: choice,
+                                language: language
+                            )
+                        }
+                    } label: {
+                        Label(start.title(language: language), systemImage: start.systemImage)
+                            .lineLimit(1)
+                    }
+                    .controlSize(.small)
+                    .help(start.title(language: language))
+                }
             }
-        }
-        .onPreferenceChange(TorrentFilesHeaderHeightKey.self) { height in
-            guard height > 0 else { return }
-            filesHeaderOverlayHeight = height
         }
     }
 
@@ -401,14 +360,6 @@ struct TorrentDetailView: View {
     }
 }
 
-private struct TorrentFilesHeaderHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 extension View {
     func metadataBadgeStyle() -> some View {
         font(.caption)
@@ -445,6 +396,7 @@ struct TorrentFileRow: View {
                     .font(.system(size: 12.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(file.displayName)
                 Text(LibraryFormat.fileSize(file.length))
                     .font(.caption2)
                     .foregroundStyle(.secondary)

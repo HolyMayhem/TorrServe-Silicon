@@ -22,6 +22,13 @@ final class JackettClient: Sendable {
         externalSession.finishTasksAndInvalidate()
     }
 
+    static func forAutomaticSearch() -> JackettClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 8
+        return JackettClient(sessionConfiguration: configuration)
+    }
+
     private static func makeSession(_ configuration: URLSessionConfiguration) -> URLSession {
         URLSession(configuration: configuration, delegate: JackettRedirectDelegate(), delegateQueue: nil)
     }
@@ -174,7 +181,7 @@ final class JackettClient: Sendable {
             throw AppError("Enter a valid Jackett address.")
         }
         var components = URLComponents(
-            url: scope.baseURL.appendingPathComponent("api/v2.0/indexers/all/results/torznab/api"),
+            url: scope.baseURL.appendingPathComponent(configuration.endpoint.rawValue),
             resolvingAgainstBaseURL: false
         )
         components?.queryItems = [

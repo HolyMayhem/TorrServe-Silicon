@@ -59,11 +59,6 @@ struct LibraryTexts {
             : "Selected items: \(count)"
     }
     var files: String { language == .russian ? "Файлы" : "Files" }
-    var fileActionsHint: String {
-        language == .russian
-            ? "Воспроизведение или загрузка для офлайн-просмотра"
-            : "Play or download for offline viewing"
-    }
     var metadataLoading: String {
         language == .russian ? "Получение метаданных torrent…" : "Fetching torrent metadata…"
     }

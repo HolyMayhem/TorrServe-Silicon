@@ -1,8 +1,31 @@
 import Foundation
 
 struct JackettConfiguration: Equatable, Sendable {
+    enum Endpoint: String, Sendable {
+        case jackett = "api/v2.0/indexers/all/results/torznab/api"
+        case torznab = "torznab/api"
+    }
+
     var serverURL: String
     var apiKey: String
+    var endpoint: Endpoint = .jackett
+
+    static let publicServers = [
+        JackettConfiguration(serverURL: "https://jac.red", apiKey: ""),
+        JackettConfiguration(serverURL: "https://jac-red.ru", apiKey: ""),
+        JackettConfiguration(serverURL: "https://jacred.freebie.tom.ru", apiKey: ""),
+        JackettConfiguration(
+            serverURL: "https://jac.black",
+            apiKey: "",
+            endpoint: .torznab
+        ),
+        JackettConfiguration(
+            serverURL: "https://ru.jac.black",
+            apiKey: "",
+            endpoint: .torznab
+        ),
+        JackettConfiguration(serverURL: "https://jr.maxvol.pro", apiKey: ""),
+    ]
 
     var normalizedServerURL: URL? {
         var value = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,11 +40,6 @@ struct JackettConfiguration: Equatable, Sendable {
             return nil
         }
         return url
-    }
-
-    var isComplete: Bool {
-        normalizedServerURL != nil
-            && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 

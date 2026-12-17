@@ -82,6 +82,8 @@ private enum Checks {
             try await checkTorrServer(origin: origin)
             #if os(macOS)
             try await checkSearchViewModel(origin: origin, configuration: configuration)
+            try await checkKeylessJackett(origin: origin)
+            try await checkAutomaticJackett(origin: origin)
             #endif
             print("Jackett and TorrServer addition checks passed")
         } catch {
@@ -309,11 +311,158 @@ private enum Checks {
         try check(additions.count == 2 && additions[1].1 == item.id && model.playbackTorrent?.hash == "fixture-hash",
                   "Catalog add lost the library notification, metadata or playback")
 
+        model.query = "different title"
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        guard let customResult = model.results.first(where: { $0.title == "Magnet" }) else {
+            throw TestFailure("Jackett result missing from the custom query")
+        }
+        model.add(customResult, language: .english, serverIsRunning: true)
+        try await waitUntil { model.addingResultID == nil }
+        try check(additions.count == 3 && additions[2].1 == nil,
+                  "A custom query inherited the previous catalog title")
+
+        model.query = item.title
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        try check(model.linkCatalogMetadata, "Returning to the catalog query did not restore metadata linking")
+        guard let restoredResult = model.results.first(where: { $0.title == "Relative" }) else {
+            throw TestFailure("Jackett result missing after returning to the catalog query")
+        }
+        model.add(restoredResult, language: .english, serverIsRunning: true, watch: true)
+        try await waitUntil { model.addingResultID == nil }
+        try check(additions.count == 4 && additions[3].1 == item.id,
+                  "Returning to the catalog query did not send its metadata to the library")
+
+        model.setLinkCatalogMetadata(false)
+        model.query = "different title"
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        model.setLinkCatalogMetadata(true)
+        model.query = item.title
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        try check(!model.linkCatalogMetadata, "Returning to the catalog query replaced a manual opt-out")
+
         model.add(release(origin + "/html"), language: .russian, serverIsRunning: true)
         try await waitUntil { model.addingResultID == nil }
-        try check(additions.count == 2 && model.alert?.message.contains("веб-страниц") == true,
+        try check(additions.count == 4 && model.alert?.message.contains("веб-страниц") == true,
                   "Invalid torrent reached the library or lost its localized error")
         print("SearchViewModel and media catalog addition checks passed")
+    }
+
+    @MainActor
+    static func checkKeylessJackett(origin: String) async throws {
+        struct Credentials: JackettCredentialStoring {
+            func read() -> String? { return nil }
+            func save(_ value: String) -> Bool { return value.isEmpty }
+        }
+
+        let suite = "KeylessJackettTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = Credentials()
+        let model = SearchViewModel(defaults: defaults, credentialStore: credentials)
+        try check(!model.jackettIsConfigured && model.mode == .torrentSearch,
+                  "The default URL was treated as a saved Jackett connection")
+
+        model.serverURL = origin + "/proxy"
+        model.testConnection(language: .english)
+        try await waitUntil { !model.isTesting }
+        try check(!model.jackettConnectionIsHealthy && !model.jackettIsConfigured,
+                  "A Jackett server requiring a key was saved without one")
+
+        model.serverURL = origin + "/public-jackett/"
+        model.apiKey = " \t"
+        model.testConnection(language: .english)
+        try await waitUntil { !model.isTesting }
+        try check(model.jackettConnectionIsHealthy && model.jackettIsConfigured && model.apiKey.isEmpty,
+                  "The public Jackett connection was not saved with an empty key")
+
+        let restored = SearchViewModel(defaults: defaults, credentialStore: credentials)
+        try check(restored.jackettIsConfigured && restored.mode == .jackett && restored.apiKey.isEmpty,
+                  "The keyless connection was not restored")
+        restored.query = "public film"
+        restored.search(language: .english)
+        try await waitUntil { !restored.isSearching }
+        guard let configuration = restored.savedConfiguration, let result = restored.results.first else {
+            throw TestFailure("The restored public Jackett connection did not return a result")
+        }
+        let payload = try await JackettClient().download(result, configuration: configuration)
+        try requireMagnet(payload)
+        print("Keyless Jackett connection, persistence, search and download checks passed")
+    }
+
+    @MainActor
+    static func checkAutomaticJackett(origin: String) async throws {
+        struct Credentials: JackettCredentialStoring {
+            func read() -> String? { return apiKey }
+            func save(_ value: String) -> Bool { return true }
+        }
+
+        let suite = "AutomaticJackettTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manualURL = origin + "/proxy"
+        let workingURL = origin + "/auto-working"
+        defaults.set(manualURL, forKey: "JackettServerURL")
+        let candidates = [
+            JackettConfiguration(serverURL: origin + "/auto-primary", apiKey: ""),
+            JackettConfiguration(
+                serverURL: origin + "/auto-invalid",
+                apiKey: "",
+                endpoint: .torznab
+            ),
+            JackettConfiguration(
+                serverURL: workingURL,
+                apiKey: "",
+                endpoint: .torznab
+            )
+        ]
+        let api = NativeTorrServerAPI(baseURL: URL(string: origin + "/current")!)
+        let model = SearchViewModel(
+            torrServer: api,
+            defaults: defaults,
+            credentialStore: Credentials(),
+            publicJackettServers: candidates
+        )
+        try check(!model.automaticJackett, "Existing manual settings opted into automatic Jackett")
+        model.setAutomaticJackett(true)
+        model.query = "use fallback"
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        guard let result = model.results.first, result.title == "Automatic result" else {
+            throw TestFailure("Jackett did not fall back after HTTP and response-format errors")
+        }
+        try check(model.lastAutomaticJackettURL == workingURL, "The successful server was not remembered")
+        var addedHash: String?
+        model.onTorrentAdded = { hash, _ in addedHash = hash }
+        model.add(result, language: .english, serverIsRunning: true)
+        try await waitUntil { model.addingResultID == nil }
+        try check(addedHash == "fixture-hash", "A relative download was resolved against the wrong server")
+
+        let restored = SearchViewModel(
+            defaults: defaults,
+            credentialStore: Credentials(),
+            publicJackettServers: candidates
+        )
+        try check(restored.automaticJackett && restored.lastAutomaticJackettURL == workingURL,
+                  "Automatic Jackett settings were not restored")
+        restored.query = "first-only"
+        restored.search(language: .english)
+        try await waitUntil { !restored.isSearching }
+        try check(restored.results.isEmpty && restored.sourceErrors.isEmpty && restored.successfulSourceCount == 1,
+                  "The last server was not tried first or empty results triggered fallback")
+
+        restored.query = "offline"
+        restored.search(language: .english)
+        try await waitUntil { !restored.isSearching }
+        try check(restored.sourceErrors["Jackett"] != nil && restored.lastAutomaticJackettURL == workingURL,
+                  "All-server failure was not reported or overwrote the last successful server")
+        restored.setAutomaticJackett(false)
+        try check(restored.savedConfiguration?.serverURL == manualURL && restored.savedConfiguration?.apiKey == apiKey,
+                  "Automatic search changed the saved manual connection")
+        print("Automatic Jackett fallback, persistence, valid empty results and download checks passed")
     }
 
     @MainActor

@@ -92,7 +92,6 @@ extension AppDelegate {
         popoverModel.showsQRCode = popoverModel.preferences.showsQRCode
             && popoverModel.preferences.expandsQRCodeOnOpen
         refreshPopoverMaterial()
-        synchronizePopoverLayout()
         NSApp.activate(ignoringOtherApps: true)
         statusPopover.show(relativeTo: button)
         beginMonitoringPopoverDismissal()
@@ -144,7 +143,8 @@ extension AppDelegate {
     }
 
     func synchronizePopoverLayout() {
-        statusPopover?.synchronizeLayout()
+        guard let statusPopover, statusPopover.isShown else { return }
+        statusPopover.synchronizeLayout()
     }
 
     func applyLanguage() {

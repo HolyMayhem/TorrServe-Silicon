@@ -4,17 +4,10 @@ struct NativeTorrentFile: Decodable, Hashable, Identifiable {
     let id: Int
     let path: String
     let length: Int64
+    let displayName: String
+    let isPlayable: Bool
 
     var stableID: String { "\(id):\(path)" }
-    var displayName: String {
-        URL(fileURLWithPath: path).lastPathComponent
-    }
-    var fileExtension: String {
-        URL(fileURLWithPath: path).pathExtension.lowercased()
-    }
-    var isPlayable: Bool {
-        Self.playableExtensions.contains(fileExtension)
-    }
 
     private static let playableExtensions: Set<String> = [
         "mp4", "m4v", "mov", "mkv", "avi", "webm", "ts", "m2ts",
@@ -35,19 +28,27 @@ struct NativeTorrentFile: Decodable, Hashable, Identifiable {
         self.id = id
         self.path = path
         self.length = length
+        let url = URL(fileURLWithPath: path, isDirectory: false)
+        displayName = url.lastPathComponent
+        isPlayable = Self.playableExtensions.contains(url.pathExtension.lowercased())
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(Int.self, forKey: .id)
+        let id = try container.decodeIfPresent(Int.self, forKey: .id)
             ?? container.decodeIfPresent(Int.self, forKey: .idUpper)
             ?? 0
-        path = try container.decodeIfPresent(String.self, forKey: .path)
+        let path = try container.decodeIfPresent(String.self, forKey: .path)
             ?? container.decodeIfPresent(String.self, forKey: .pathUpper)
             ?? ""
-        length = try container.decodeIfPresent(Int64.self, forKey: .length)
+        let length = try container.decodeIfPresent(Int64.self, forKey: .length)
             ?? container.decodeIfPresent(Int64.self, forKey: .lengthUpper)
             ?? 0
+        self.init(
+            id: id,
+            path: path,
+            length: length
+        )
     }
 }
 
@@ -71,6 +72,8 @@ struct NativeTorrent: Decodable, Hashable, Identifiable {
     let activePeers: Int
     let connectedSeeders: Int
     let fileStats: [NativeTorrentFile]
+    let allFiles: [NativeTorrentFile]
+    let playableFiles: [NativeTorrentFile]
 
     var id: String {
         hash.isEmpty ? "\(timestamp):\(displayTitle)" : hash
@@ -81,17 +84,6 @@ struct NativeTorrent: Decodable, Hashable, Identifiable {
         if !value.isEmpty { return value }
         let fallback = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return fallback.isEmpty ? "Torrent" : fallback
-    }
-
-    var allFiles: [NativeTorrentFile] {
-        if !fileStats.isEmpty {
-            return fileStats.sorted { $0.id < $1.id }
-        }
-        return filesFromStoredData.sorted { $0.id < $1.id }
-    }
-
-    var playableFiles: [NativeTorrentFile] {
-        allFiles.filter(\.isPlayable)
     }
 
     var isActive: Bool {
@@ -128,7 +120,7 @@ struct NativeTorrent: Decodable, Hashable, Identifiable {
         return nil
     }
 
-    private var filesFromStoredData: [NativeTorrentFile] {
+    private static func filesFromStoredData(_ data: String?) -> [NativeTorrentFile] {
         guard
             let data,
             let jsonData = data.data(using: .utf8),
@@ -241,6 +233,10 @@ struct NativeTorrent: Decodable, Hashable, Identifiable {
             [NativeTorrentFile].self,
             forKey: .fileStatsUpper
         ) ?? []
+        let files = fileStats.isEmpty ? Self.filesFromStoredData(data) : fileStats
+        let sortedFiles = files.sorted { $0.id < $1.id }
+        allFiles = sortedFiles
+        playableFiles = sortedFiles.filter(\.isPlayable)
     }
 }
 

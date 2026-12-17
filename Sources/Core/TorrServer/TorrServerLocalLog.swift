@@ -11,7 +11,7 @@ final class TorrServerLocalLog: @unchecked Sendable {
     }
 
     enum Endpoint: String, Encodable {
-        case echo, stat, torrents, settings, cache, upload, stream
+        case echo, stat, torrents, settings, cache, upload, stream, viewed
     }
 
     enum Event: String, Encodable {

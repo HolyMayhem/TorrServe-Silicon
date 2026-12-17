@@ -4,6 +4,8 @@ import Foundation
 
 private let jackettServerURLKey = "JackettServerURL"
 private let jackettAPIKeyKey = "JackettAPIKey"
+private let automaticJackettKey = "JackettAutomatic"
+private let lastAutomaticJackettURLKey = "JackettLastAutomaticURL"
 
 
 @MainActor
@@ -12,7 +14,7 @@ final class SearchViewModel: ObservableObject {
     @Published var apiKey: String
     @Published var query = ""
     @Published private(set) var catalogContext: CatalogTorrentContext?
-    @Published var linkCatalogMetadata = true
+    @Published private(set) var linkCatalogMetadata = true
     @Published var playbackTorrent: NativeTorrent?
     @Published private(set) var mode: TorrentSearchMode = .torrentSearch
     @Published private(set) var enabledProviders = Set(TorrentSearchProvider.allCases)
@@ -27,6 +29,8 @@ final class SearchViewModel: ObservableObject {
     private(set) var sortedResults: [JackettSearchResult] = []
     @Published var selectedResultID: String?
     @Published private(set) var savedConfiguration: JackettConfiguration?
+    @Published private(set) var automaticJackett = false
+    @Published private(set) var lastAutomaticJackettURL: String?
     @Published var isSearching = false
     @Published var isTesting = false
     @Published var addingResultID: String?
@@ -55,6 +59,8 @@ final class SearchViewModel: ObservableObject {
 
     private let torrentSearch: any TorrentSearchServing
     private let jackett: JackettClient
+    private let automaticJackettClient = JackettClient.forAutomaticSearch()
+    private let publicJackettServers: [JackettConfiguration]
     private let torrServer: any TorrServerServing
     private let credentialStore: any JackettCredentialStoring
     private let defaults: UserDefaults
@@ -62,6 +68,9 @@ final class SearchViewModel: ObservableObject {
     private var searchRevision = 0
     private var activeSearchQuery: String?
     private var directQuery = ""
+    private var searchMatchesCatalogQuery = false
+    private var linkMetadataForCatalogQueries = true
+    private var resultJackettConfiguration: JackettConfiguration?
     private var addedHashes: [String: String] = [:]
 
     init(
@@ -69,15 +78,22 @@ final class SearchViewModel: ObservableObject {
         torrentSearch: any TorrentSearchServing = TorrentSearchClient(),
         torrServer: any TorrServerServing = NativeTorrServerAPI(),
         defaults: UserDefaults = .standard,
-        credentialStore: any JackettCredentialStoring = JackettCredentialStore()
+        credentialStore: any JackettCredentialStoring = JackettCredentialStore(),
+        publicJackettServers: [JackettConfiguration] = JackettConfiguration.publicServers
     ) {
         self.jackett = jackett
         self.torrentSearch = torrentSearch
         self.torrServer = torrServer
         self.defaults = defaults
         self.credentialStore = credentialStore
-        serverURL = defaults.string(forKey: jackettServerURLKey)
-            ?? "http://127.0.0.1:9117"
+        self.publicJackettServers = publicJackettServers
+        automaticJackett = defaults.bool(forKey: automaticJackettKey)
+        if let storedAutomaticURL = defaults.string(forKey: lastAutomaticJackettURLKey),
+           publicJackettServers.contains(where: { $0.serverURL == storedAutomaticURL }) {
+            lastAutomaticJackettURL = storedAutomaticURL
+        }
+        let storedServerURL = defaults.string(forKey: jackettServerURLKey)
+        serverURL = storedServerURL ?? "http://127.0.0.1:9117"
         let legacyAPIKey = defaults.string(forKey: jackettAPIKeyKey)
             ?? ""
         if let storedAPIKey = credentialStore.read(), !storedAPIKey.isEmpty {
@@ -89,9 +105,11 @@ final class SearchViewModel: ObservableObject {
             }
         }
         let storedConfiguration = JackettConfiguration(serverURL: serverURL, apiKey: apiKey)
-        savedConfiguration = storedConfiguration.isComplete ? storedConfiguration : nil
+        let hasSavedSettings = storedServerURL != nil || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isConfigured = hasSavedSettings && storedConfiguration.normalizedServerURL != nil
+        savedConfiguration = isConfigured ? storedConfiguration : nil
         mode = defaults.string(forKey: "TorrentSearchMode").flatMap(TorrentSearchMode.init(rawValue:))
-            ?? (storedConfiguration.isComplete ? .jackett : .torrentSearch)
+            ?? (isConfigured || automaticJackett ? .jackett : .torrentSearch)
         if let providers = defaults.stringArray(forKey: "TorrentSearchEnabledProviders") {
             enabledProviders = Set(providers.compactMap(TorrentSearchProvider.init(rawValue:)))
         }
@@ -103,7 +121,20 @@ final class SearchViewModel: ObservableObject {
         JackettConfiguration(serverURL: serverURL, apiKey: apiKey)
     }
 
-    var jackettIsConfigured: Bool { savedConfiguration?.isComplete == true }
+    var jackettIsConfigured: Bool {
+        return automaticJackett ? !publicJackettServers.isEmpty : savedConfiguration != nil
+    }
+
+    private var jackettCandidates: [JackettConfiguration] {
+        guard mode.usesJackett else { return [] }
+        guard automaticJackett else { return savedConfiguration.map { [$0] } ?? [] }
+        var servers = publicJackettServers
+        if let index = servers.firstIndex(where: { $0.serverURL == lastAutomaticJackettURL }), index > 0 {
+            let lastSuccessful = servers.remove(at: index)
+            servers.insert(lastSuccessful, at: 0)
+        }
+        return servers
+    }
 
     var isConfigured: Bool {
         (mode.usesTorrentSearch && !enabledProviders.isEmpty) || (mode.usesJackett && jackettIsConfigured)
@@ -116,6 +147,14 @@ final class SearchViewModel: ObservableObject {
         self.mode = mode
         defaults.set(mode.rawValue, forKey: "TorrentSearchMode")
         invalidateSearch()
+    }
+
+    func setAutomaticJackett(_ enabled: Bool) {
+        guard automaticJackett != enabled else { return }
+        automaticJackett = enabled
+        defaults.set(enabled, forKey: automaticJackettKey)
+        connectionMessage = ""
+        if mode.usesJackett { invalidateSearch() }
     }
 
     func setProvider(_ provider: TorrentSearchProvider, enabled: Bool) {
@@ -131,6 +170,7 @@ final class SearchViewModel: ObservableObject {
         isSearching = false
         activeSearchQuery = nil
         results = []
+        resultJackettConfiguration = nil
         selectedResultID = nil
         hasSearched = false
         sourceErrors = [:]
@@ -184,9 +224,9 @@ final class SearchViewModel: ObservableObject {
     }
 
     func testConnection(language: AppLanguage, closeOnSuccess: Bool = false) {
-        guard !isTesting else { return }
+        guard !isTesting, !automaticJackett else { return }
         let candidate = configuration
-        guard candidate.isComplete else {
+        guard candidate.normalizedServerURL != nil else {
             connectionIsHealthy = false
             jackettConnectionIsHealthy = false
             connectionMessage = SearchTexts(language: language).enterSettings
@@ -199,7 +239,7 @@ final class SearchViewModel: ObservableObject {
             defer { isTesting = false }
             do {
                 try await jackett.test(configuration: candidate)
-                guard candidate == configuration else { return }
+                guard !automaticJackett, candidate == configuration else { return }
                 if candidate != savedConfiguration, mode.usesJackett { invalidateSearch() }
                 saveSettings(candidate)
                 connectionIsHealthy = true
@@ -207,7 +247,7 @@ final class SearchViewModel: ObservableObject {
                 connectionMessage = SearchTexts(language: language).connectionReady
                 if closeOnSuccess { showsSettings = false }
             } catch {
-                guard candidate == configuration else { return }
+                guard !automaticJackett, candidate == configuration else { return }
                 connectionIsHealthy = false
                 jackettConnectionIsHealthy = false
                 connectionMessage = error.localizedDescription
@@ -219,7 +259,7 @@ final class SearchViewModel: ObservableObject {
         if catalogContext == nil { directQuery = query }
         invalidateSearch()
         catalogContext = context
-        linkCatalogMetadata = true
+        linkMetadataForCatalogQueries = true
         query = context.queries.first ?? ""
         search(language: language)
     }
@@ -229,6 +269,13 @@ final class SearchViewModel: ObservableObject {
         invalidateSearch()
         catalogContext = nil
         query = directQuery
+    }
+
+    func setLinkCatalogMetadata(_ enabled: Bool) {
+        linkCatalogMetadata = enabled
+        if searchMatchesCatalogQuery {
+            linkMetadataForCatalogQueries = enabled
+        }
     }
 
     func search(language: AppLanguage) {
@@ -241,19 +288,23 @@ final class SearchViewModel: ObservableObject {
         searchRevision += 1
         let revision = searchRevision
         let providers = mode.usesTorrentSearch ? TorrentSearchProvider.allCases.filter(enabledProviders.contains) : []
-        let jackettConfiguration = mode.usesJackett ? savedConfiguration : nil
+        let jackettCandidates = self.jackettCandidates
+        let usesAutomaticJackett = automaticJackett
         let catalogQueries = catalogContext?.queries ?? []
+        searchMatchesCatalogQuery = catalogQueries.contains { $0.caseInsensitiveCompare(value) == .orderedSame }
+        linkCatalogMetadata = searchMatchesCatalogQuery && linkMetadataForCatalogQueries
         let searchQueries = catalogQueries.first == value ? catalogQueries : [value]
         activeSearchQuery = value
         isSearching = true
         hasSearched = true
         results = []
+        resultJackettConfiguration = nil
         selectedResultID = nil
         sourceErrors = [:]
-        pendingSources = Set(providers.map(\.title) + (jackettConfiguration == nil ? [] : ["Jackett"]))
+        pendingSources = Set(providers.map(\.title) + (jackettCandidates.isEmpty ? [] : ["Jackett"]))
         totalSourceCount = pendingSources.count
         successfulSourceCount = 0
-        if mode.usesJackett && jackettConfiguration == nil {
+        if mode.usesJackett && jackettCandidates.isEmpty {
             sourceErrors["Jackett"] = SearchTexts(language: language).enterSettings
         }
         connectionMessage = ""
@@ -282,17 +333,17 @@ final class SearchViewModel: ObservableObject {
                         }
                     }
                 }
-                if let configuration = jackettConfiguration {
-                    let client = self.jackett
+                if !jackettCandidates.isEmpty {
+                    let client = usesAutomaticJackett ? self.automaticJackettClient : self.jackett
+                    let unavailableMessage = usesAutomaticJackett ? SearchTexts(language: language).automaticJackettUnavailable : nil
                     group.addTask {
-                        do {
-                            let results = try await Self.firstMatchingQuery(searchQueries) { query in
-                                try await client.search(query: query, configuration: configuration)
-                            }
-                            return TorrentSearchSourceOutcome(name: "Jackett", results: results, error: nil)
-                        } catch {
-                            return TorrentSearchSourceOutcome(name: "Jackett", results: [], error: error.localizedDescription)
-                        }
+                        let outcome = await Self.searchJackett(
+                            client: client,
+                            candidates: jackettCandidates,
+                            queries: searchQueries,
+                            unavailableMessage: unavailableMessage
+                        )
+                        return outcome
                     }
                 }
                 for await outcome in group {
@@ -301,6 +352,13 @@ final class SearchViewModel: ObservableObject {
                     if let error = outcome.error {
                         self.sourceErrors[outcome.name] = error
                     } else {
+                        if let configuration = outcome.jackettConfiguration {
+                            self.resultJackettConfiguration = configuration
+                            if usesAutomaticJackett, self.lastAutomaticJackettURL != configuration.serverURL {
+                                self.lastAutomaticJackettURL = configuration.serverURL
+                                self.defaults.set(configuration.serverURL, forKey: lastAutomaticJackettURLKey)
+                            }
+                        }
                         self.successfulSourceCount += 1
                         self.results = TorrentSearchIdentity.merge(self.results + outcome.results)
                         if self.selectedResultID == nil { self.selectedResultID = self.sortedResults.first?.id }
@@ -310,6 +368,38 @@ final class SearchViewModel: ObservableObject {
             guard !Task.isCancelled, self.searchRevision == revision else { return }
             self.connectionIsHealthy = self.successfulSourceCount > 0
         }
+    }
+
+    private nonisolated static func searchJackett(
+        client: JackettClient,
+        candidates: [JackettConfiguration],
+        queries: [String],
+        unavailableMessage: String?
+    ) async -> TorrentSearchSourceOutcome {
+        var failure = ""
+        for configuration in candidates {
+            do {
+                let results = try await firstMatchingQuery(queries) { query in
+                    return try await client.search(query: query, configuration: configuration)
+                }
+                let outcome = TorrentSearchSourceOutcome(
+                    name: "Jackett",
+                    results: results,
+                    error: nil,
+                    jackettConfiguration: configuration
+                )
+                return outcome
+            } catch {
+                failure = error.localizedDescription
+                if Task.isCancelled { break }
+            }
+        }
+        let outcome = TorrentSearchSourceOutcome(
+            name: "Jackett",
+            results: [],
+            error: unavailableMessage ?? failure
+        )
+        return outcome
     }
 
     private nonisolated static func firstMatchingQuery(
@@ -347,7 +437,7 @@ final class SearchViewModel: ObservableObject {
         guard addingResultID == nil else { return }
 
         let context = linkCatalogMetadata ? catalogContext : nil
-        let configuration = savedConfiguration
+        let configuration = automaticJackett ? resultJackettConfiguration : savedConfiguration
         let source = result.preferredLinkSource.rawValue
         addingResultID = result.id
         Task {
