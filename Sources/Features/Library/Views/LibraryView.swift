@@ -91,10 +91,10 @@ struct LibraryView: View {
             if model.displayMode == .compact {
                 HSplitView {
                     torrentListPanel
-                        .frame(idealWidth: 314)
+                        .frame(minWidth: 280, idealWidth: 314)
 
                     torrentDetailPanel
-                        .frame(maxWidth: .infinity)
+                        .frame(minWidth: 490, maxWidth: .infinity)
                 }
             } else {
                 visualLibrary

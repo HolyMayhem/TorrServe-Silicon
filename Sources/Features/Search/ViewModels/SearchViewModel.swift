@@ -4,6 +4,7 @@ import Foundation
 
 private let jackettServerURLKey = "JackettServerURL"
 private let jackettAPIKeyKey = "JackettAPIKey"
+private let jackettEndpointKey = "JackettEndpoint"
 private let automaticJackettKey = "JackettAutomatic"
 private let lastAutomaticJackettURLKey = "JackettLastAutomaticURL"
 
@@ -12,6 +13,7 @@ private let lastAutomaticJackettURLKey = "JackettLastAutomaticURL"
 final class SearchViewModel: ObservableObject {
     @Published var serverURL: String
     @Published var apiKey: String
+    @Published var jackettEndpoint: JackettConfiguration.Endpoint
     @Published var query = ""
     @Published private(set) var catalogContext: CatalogTorrentContext?
     @Published private(set) var linkCatalogMetadata = true
@@ -70,7 +72,6 @@ final class SearchViewModel: ObservableObject {
     private var directQuery = ""
     private var searchMatchesCatalogQuery = false
     private var linkMetadataForCatalogQueries = true
-    private var resultJackettConfiguration: JackettConfiguration?
     private var addedHashes: [String: String] = [:]
 
     init(
@@ -87,6 +88,7 @@ final class SearchViewModel: ObservableObject {
         self.defaults = defaults
         self.credentialStore = credentialStore
         self.publicJackettServers = publicJackettServers
+        jackettEndpoint = defaults.string(forKey: jackettEndpointKey).flatMap(JackettConfiguration.Endpoint.init(rawValue:)) ?? .jackett
         automaticJackett = defaults.bool(forKey: automaticJackettKey)
         if let storedAutomaticURL = defaults.string(forKey: lastAutomaticJackettURLKey),
            publicJackettServers.contains(where: { $0.serverURL == storedAutomaticURL }) {
@@ -104,7 +106,7 @@ final class SearchViewModel: ObservableObject {
                 defaults.removeObject(forKey: jackettAPIKeyKey)
             }
         }
-        let storedConfiguration = JackettConfiguration(serverURL: serverURL, apiKey: apiKey)
+        let storedConfiguration = JackettConfiguration(serverURL: serverURL, apiKey: apiKey, endpoint: jackettEndpoint)
         let hasSavedSettings = storedServerURL != nil || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let isConfigured = hasSavedSettings && storedConfiguration.normalizedServerURL != nil
         savedConfiguration = isConfigured ? storedConfiguration : nil
@@ -118,7 +120,7 @@ final class SearchViewModel: ObservableObject {
     }
 
     var configuration: JackettConfiguration {
-        JackettConfiguration(serverURL: serverURL, apiKey: apiKey)
+        JackettConfiguration(serverURL: serverURL, apiKey: apiKey, endpoint: jackettEndpoint)
     }
 
     var jackettIsConfigured: Bool {
@@ -170,7 +172,6 @@ final class SearchViewModel: ObservableObject {
         isSearching = false
         activeSearchQuery = nil
         results = []
-        resultJackettConfiguration = nil
         selectedResultID = nil
         hasSearched = false
         sourceErrors = [:]
@@ -215,12 +216,13 @@ final class SearchViewModel: ObservableObject {
         serverURL = normalizedURL
         apiKey = normalizedAPIKey
         defaults.set(normalizedURL, forKey: jackettServerURLKey)
+        defaults.set(configuration.endpoint.rawValue, forKey: jackettEndpointKey)
         if credentialStore.save(normalizedAPIKey) {
             defaults.removeObject(forKey: jackettAPIKeyKey)
         } else {
             defaults.set(normalizedAPIKey, forKey: jackettAPIKeyKey)
         }
-        savedConfiguration = JackettConfiguration(serverURL: normalizedURL, apiKey: normalizedAPIKey)
+        savedConfiguration = JackettConfiguration(serverURL: normalizedURL, apiKey: normalizedAPIKey, endpoint: configuration.endpoint)
     }
 
     func testConnection(language: AppLanguage, closeOnSuccess: Bool = false) {
@@ -298,7 +300,6 @@ final class SearchViewModel: ObservableObject {
         isSearching = true
         hasSearched = true
         results = []
-        resultJackettConfiguration = nil
         selectedResultID = nil
         sourceErrors = [:]
         pendingSources = Set(providers.map(\.title) + (jackettCandidates.isEmpty ? [] : ["Jackett"]))
@@ -353,7 +354,6 @@ final class SearchViewModel: ObservableObject {
                         self.sourceErrors[outcome.name] = error
                     } else {
                         if let configuration = outcome.jackettConfiguration {
-                            self.resultJackettConfiguration = configuration
                             if usesAutomaticJackett, self.lastAutomaticJackettURL != configuration.serverURL {
                                 self.lastAutomaticJackettURL = configuration.serverURL
                                 self.defaults.set(configuration.serverURL, forKey: lastAutomaticJackettURLKey)
@@ -437,7 +437,9 @@ final class SearchViewModel: ObservableObject {
         guard addingResultID == nil else { return }
 
         let context = linkCatalogMetadata ? catalogContext : nil
-        let configuration = automaticJackett ? resultJackettConfiguration : savedConfiguration
+        let configuration = savedConfiguration
+        let client = result.automaticJackettConfiguration != nil && result.preferredLinkSource == .jackett
+            ? automaticJackettClient : jackett
         let source = result.preferredLinkSource.rawValue
         addingResultID = result.id
         Task {
@@ -459,7 +461,7 @@ final class SearchViewModel: ObservableObject {
                         try Task.checkCancellation()
                     }
                 }
-                let payload = try await jackett.download(result, configuration: configuration)
+                let payload = try await client.download(result, configuration: configuration)
                 link = payload.kind
                 TorrentAddDiagnostics.event(stage: "transfer", source: source, link: link)
                 let poster = (context?.details?.item.poster ?? context?.item.poster ?? result.posterURL)?.absoluteString ?? ""

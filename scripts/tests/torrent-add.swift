@@ -80,10 +80,11 @@ private enum Checks {
             try await checkSearchAndDownloads(origin: origin, external: external, configuration: configuration)
             try await checkInvalidResponses(origin: origin, configuration: configuration)
             try await checkTorrServer(origin: origin)
+            try await checkPlaylist(origin: origin)
             #if os(macOS)
             try await checkSearchViewModel(origin: origin, configuration: configuration)
             try await checkKeylessJackett(origin: origin)
-            try await checkAutomaticJackett(origin: origin)
+            try await checkAutomaticJackett(origin: origin, external: external)
             #endif
             print("Jackett and TorrServer addition checks passed")
         } catch {
@@ -218,6 +219,28 @@ private enum Checks {
             }
         }
         print("Network, redirect and validation error checks passed")
+    }
+
+    static func checkPlaylist(origin: String) async throws {
+        let api = NativeTorrServerAPI(baseURL: URL(string: origin + "/current")!)
+        let value = try JSONDecoder().decode(NativeTorrent.self, from: Data(#"{"hash":"fixture-hash","file_stats":[{"id":4,"path":"04.mkv","length":10},{"id":1,"path":"01.mkv","length":10},{"id":2,"path":"readme.txt","length":10},{"id":3,"path":"03.mkv","length":10}]}"#.utf8))
+        let viewed = try await api.viewedFileIDs(torrentHash: value.hash)
+        try check(PlaybackPlaylist.files(in: value, viewedFileIDs: viewed).map(\.id) == [3, 4], "Furthest valid viewed file was not selected")
+        let empty = try await api.viewedFileIDs(torrentHash: "empty-history")
+        try check(PlaybackPlaylist.files(in: value, viewedFileIDs: empty).map(\.id) == [1, 3, 4], "Empty history did not yield all playable files")
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: directory) }
+        let local = directory.appendingPathComponent("Episode 03.mkv")
+        let remote = api.streamURL(torrent: value, file: value.playableFiles.last!)!
+        let playlist = try PlaybackPlaylist.write([.init(title: "Episode\n03", url: local), .init(title: "Episode 04", url: remote)], in: directory)
+        let contents = try String(contentsOf: playlist, encoding: .utf8)
+        try check(contents == "#EXTM3U\n#EXTINF:-1,Episode 03\n\(local.absoluteString)\n#EXTINF:-1,Episode 04\n\(remote.absoluteString)\n", "Mixed local and HTTP playlist corrupted its entries")
+        let stale = try PlaybackPlaylist.write([], in: directory)
+        try manager.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 60 * 60)], ofItemAtPath: stale.path)
+        PlaybackPlaylist.pruneExpired(in: directory)
+        try check(!manager.fileExists(atPath: stale.path) && manager.fileExists(atPath: playlist.path), "Playlist cleanup did not preserve recent files")
+        print("Playlist history, mixed local/stream entries and expiration checks passed")
     }
 
     static func checkTorrServer(origin: String) async throws {
@@ -374,13 +397,14 @@ private enum Checks {
 
         model.serverURL = origin + "/public-jackett/"
         model.apiKey = " \t"
+        model.jackettEndpoint = .torznab
         model.testConnection(language: .english)
         try await waitUntil { !model.isTesting }
         try check(model.jackettConnectionIsHealthy && model.jackettIsConfigured && model.apiKey.isEmpty,
                   "The public Jackett connection was not saved with an empty key")
 
         let restored = SearchViewModel(defaults: defaults, credentialStore: credentials)
-        try check(restored.jackettIsConfigured && restored.mode == .jackett && restored.apiKey.isEmpty,
+        try check(restored.jackettIsConfigured && restored.mode == .jackett && restored.apiKey.isEmpty && restored.jackettEndpoint == .torznab,
                   "The keyless connection was not restored")
         restored.query = "public film"
         restored.search(language: .english)
@@ -394,7 +418,7 @@ private enum Checks {
     }
 
     @MainActor
-    static func checkAutomaticJackett(origin: String) async throws {
+    static func checkAutomaticJackett(origin: String, external: String) async throws {
         struct Credentials: JackettCredentialStoring {
             func read() -> String? { return apiKey }
             func save(_ value: String) -> Bool { return true }
@@ -440,6 +464,23 @@ private enum Checks {
         model.add(result, language: .english, serverIsRunning: true)
         try await waitUntil { model.addingResultID == nil }
         try check(addedHash == "fixture-hash", "A relative download was resolved against the wrong server")
+
+        model.query = "audit-local"
+        model.search(language: .english)
+        try await waitUntil { !model.isSearching }
+        try check(model.results.count == 1, "Public mode retained an arbitrary cross-origin download")
+        guard let unsafe = model.results.first else { throw TestFailure("Missing redirect fixture") }
+        try check(unsafe.posterURL == nil && unsafe.detailsURL == nil, "Public mode retained unsafe image or details URLs")
+        try check(unsafe.automaticJackettConfiguration == candidates[2], "Public mode lost source provenance")
+        try await expectError("redirect", "credentials_or_scheme") {
+            _ = try await JackettClient().download(unsafe, configuration: nil)
+        }
+        var direct = release(external + "/public?token=tracker-token")
+        direct.automaticJackettConfiguration = candidates[2]
+        try await expectError("link", "invalid") {
+            _ = try await JackettClient().download(direct, configuration: nil)
+        }
+        print("Public Jackett cross-origin links, poster URLs and redirects are blocked")
 
         let restored = SearchViewModel(
             defaults: defaults,

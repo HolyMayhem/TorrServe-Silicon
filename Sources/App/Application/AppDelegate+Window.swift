@@ -212,11 +212,24 @@ extension AppDelegate {
                 searchModel: searchModel
             )
         )
-        // AppKit owns the window frame. SwiftUI lays out inside the available space.
-        hostingView.sizingOptions = []
+        // SwiftUI supplies the minimum; AppKit owns the resizable window frame.
+        hostingView.sizingOptions = [.minSize]
         window.contentView = hostingView
-        let frameName = "TorrServeMainWindow"
-        window.setFrameUsingName(frameName)
+        Self.configureMainWindowFrame(window)
+    }
+
+    static func configureMainWindowFrame(_ window: NSWindow, frameName: String = "TorrServeMainWindow") {
+        let minimumSize = ApplicationRootView.minimumContentSize
+        window.contentMinSize = minimumSize
+        let restored = window.setFrameUsingName(frameName)
+        let contentSize = window.contentRect(forFrameRect: window.frame).size
+        if contentSize.width < minimumSize.width || contentSize.height < minimumSize.height {
+            window.setContentSize(NSSize(width: max(contentSize.width, minimumSize.width),
+                                         height: max(contentSize.height, minimumSize.height)))
+            window.center()
+        } else if !restored {
+            window.center()
+        }
         window.setFrameAutosaveName(frameName)
     }
 

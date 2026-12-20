@@ -129,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var consecutiveServerConnectionFailures = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PlaybackPlaylist.pruneExpired()
         registerDefaultSettings()
         whatsNewController.prepareLaunch(
             currentBuild: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0,

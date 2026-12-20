@@ -37,7 +37,7 @@ protocol TorrServerServing {
     ) async throws
     func streamURL(torrent: NativeTorrent, file: NativeTorrentFile) -> URL?
     func beginPreloading(torrentHash: String, fileID: Int) async
-    func lastViewedFileID(torrentHash: String) async throws -> Int?
+    func viewedFileIDs(torrentHash: String) async throws -> [Int]
 }
 
 extension TorrServerServing {
@@ -274,7 +274,7 @@ final class NativeTorrServerAPI: TorrServerServing {
         return url
     }
 
-    func lastViewedFileID(torrentHash: String) async throws -> Int? {
+    func viewedFileIDs(torrentHash: String) async throws -> [Int] {
         struct ViewedFile: Decodable {
             let fileID: Int
 
@@ -291,7 +291,7 @@ final class NativeTorrServerAPI: TorrServerServing {
         let viewed = try decode(response, endpoint: .viewed) { data in
             return try decoder.decode([ViewedFile]?.self, from: data) ?? []
         }
-        return viewed.map(\.fileID).max()
+        return viewed.map(\.fileID)
     }
 
     func beginPreloading(torrentHash: String, fileID: Int) async {

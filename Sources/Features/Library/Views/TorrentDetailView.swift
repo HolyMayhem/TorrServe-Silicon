@@ -228,7 +228,7 @@ struct TorrentDetailView: View {
                             .lineLimit(1)
                     }
                     .controlSize(.small)
-                    .help(start.title(language: language))
+                    .help(start.help(language: language))
                 }
             }
         }

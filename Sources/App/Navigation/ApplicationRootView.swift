@@ -2,6 +2,8 @@ import SwiftUI
 
 
 struct ApplicationRootView: View {
+    static let minimumContentSize = CGSize(width: 1080, height: 600)
+
     @ObservedObject var mainModel: MainWindowModel
     @ObservedObject var libraryModel: LibraryViewModel
     @ObservedObject var searchModel: SearchViewModel
@@ -57,6 +59,7 @@ struct ApplicationRootView: View {
             )
         }
         .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: Self.minimumContentSize.width, minHeight: Self.minimumContentSize.height)
         .background(SettingsVisualStyle.windowBackground)
         .sheet(isPresented: $libraryModel.showsPlayerSetup) {
             PlayerSetupView(

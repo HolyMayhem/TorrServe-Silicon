@@ -46,6 +46,8 @@ class Handler(BaseHTTPRequestHandler):
             parameters = parse_qs(url.query, keep_blank_values=True)
             if url.path == "/auto-working/dl/result":
                 self.redirect(MAGNET)
+            elif url.path == "/auto-working/dl/redirect-local":
+                self.redirect(f"http://127.0.0.1:{external.server_port}/public?token=tracker-token")
             elif parameters.get("apikey") != [""] or self.headers.get("Authorization"):
                 self.send(401)
             elif parameters.get("q") == ["offline"]:
@@ -53,20 +55,26 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/auto-primary/api/v2.0/indexers/all/results/torznab/api":
                 if parameters.get("q") == ["first-only"]:
                     self.send(body=b'<rss><channel><item><title>Primary result</title>'
-                              b'<enclosure url="http://example.test/torrent"/></item></channel></rss>')
+                              b'<enclosure url="dl/primary-result"/></item></channel></rss>')
                 else:
                     self.send(503)
             elif url.path == "/auto-invalid/torznab/api":
                 self.send(body=b"<html><body>Unavailable</body></html>")
             elif url.path == "/auto-working/torznab/api":
-                if parameters.get("q") == ["first-only"]:
+                if parameters.get("q") == ["audit-local"]:
+                    private_url = f"http://127.0.0.1:{external.server_port}/public?token=tracker-token"
+                    self.send(body=(f'<rss><channel><item><title>Unsafe download</title><enclosure url="{private_url}"/></item>'
+                                    f'<item><title>Unsafe redirect</title><enclosure url="dl/redirect-local"/>'
+                                    f'<attr name="coverurl" value="{private_url}"/><comments>{private_url}</comments>'
+                                    '</item></channel></rss>').encode())
+                elif parameters.get("q") == ["first-only"]:
                     self.send(body=b"<rss><channel/></rss>")
                 else:
                     self.send(body=b'<rss><channel><item><title>Automatic result</title><guid>auto</guid>'
                               b'<enclosure url="dl/result?jackett_apikey="/></item></channel></rss>')
             else:
                 self.send(404)
-        elif url.path == "/public-jackett/api/v2.0/indexers/all/results/torznab/api":
+        elif url.path in ("/public-jackett/api/v2.0/indexers/all/results/torznab/api", "/public-jackett/torznab/api"):
             parameters = parse_qs(url.query, keep_blank_values=True)
             if parameters.get("apikey") != [""] or self.headers.get("Authorization"):
                 self.send(401)
@@ -170,6 +178,15 @@ class Handler(BaseHTTPRequestHandler):
             if TORRENT not in body or b'name="file"' not in body or b'name="save"' not in body:
                 self.send(400)
                 return
+        elif endpoint == "viewed":
+            message = json.loads(body)
+            if message == {"action": "list", "hash": "fixture-hash"}:
+                self.send(body=b'[{"file_index":3},{"file_index":1},{"file_index":999}]')
+            elif message == {"action": "list", "hash": "empty-history"}:
+                self.send(body=b'null')
+            else:
+                self.send(400)
+            return
         elif endpoint == "torrents":
             message = json.loads(body)
             if message.get("action") == "get" and message.get("hash") == "fixture-hash":

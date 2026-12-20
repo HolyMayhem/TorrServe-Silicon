@@ -84,7 +84,7 @@ struct SearchSourcesSettingsView: View {
                 .labelsHidden()
                 .disabled(model.isTesting)
                 if model.automaticJackett {
-                    Text(ru ? "При сбое поиск продолжится на другом публичном сервере." : "If a server fails, search continues on another public server.")
+                    Text(ru ? "Запросы отправляются сторонним публичным серверам. При сбое используется следующий сервер." : "Queries are sent to third-party public servers. If one fails, the next server is used.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let address = model.lastAutomaticJackettURL, let host = URL(string: address)?.host {
@@ -108,6 +108,10 @@ struct SearchSourcesSettingsView: View {
         }
         TextField(texts.jackettAddress, text: $model.serverURL)
             .textFieldStyle(.roundedBorder)
+        Picker(ru ? "Тип API" : "API type", selection: $model.jackettEndpoint) {
+            Text("Jackett").tag(JackettConfiguration.Endpoint.jackett)
+            Text("Torznab").tag(JackettConfiguration.Endpoint.torznab)
+        }
         SecureField(texts.apiKeyPlaceholder, text: $model.apiKey)
             .textFieldStyle(.roundedBorder)
         Text(ru ? "Адрес и ключ сохраняются после успешной проверки." : "The address and key are saved after a successful connection test.")

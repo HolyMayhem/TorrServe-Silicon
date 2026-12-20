@@ -1,7 +1,7 @@
 import Foundation
 
 struct JackettConfiguration: Equatable, Sendable {
-    enum Endpoint: String, Sendable {
+    enum Endpoint: String, CaseIterable, Sendable {
         case jackett = "api/v2.0/indexers/all/results/torznab/api"
         case torznab = "torznab/api"
     }
@@ -55,8 +55,8 @@ struct JackettSearchResult: Identifiable, Equatable, Sendable {
     let tracker: String
     let downloadURL: URL?
     let magnetURL: URL?
-    let posterURL: URL?
-    let detailsURL: URL?
+    var posterURL: URL?
+    var detailsURL: URL?
     let size: Int64
     let seeders: Int
     let peers: Int
@@ -66,6 +66,8 @@ struct JackettSearchResult: Identifiable, Equatable, Sendable {
     let year: String
     var downloadSource: TorrentSearchLinkSource = .torrentSearch
     var magnetSource: TorrentSearchLinkSource = .torrentSearch
+
+    var automaticJackettConfiguration: JackettConfiguration? = nil
 
     var preferredLinkSource: TorrentSearchLinkSource {
         magnetURL == nil ? downloadSource : magnetSource

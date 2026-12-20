@@ -76,33 +76,39 @@ extension LibraryViewModel {
                 throw AppError(message)
             }
 
-            let lastViewedFileID: Int?
+            let viewedFileIDs: [Int]
             switch start {
             case .beginning:
-                lastViewedFileID = nil
-            case .lastViewed:
-                lastViewedFileID = try await api.lastViewedFileID(torrentHash: torrent.hash)
+                viewedFileIDs = []
+            case .furthestViewed:
+                viewedFileIDs = try await api.viewedFileIDs(torrentHash: torrent.hash)
             }
-            let files = PlaybackPlaylist.files(in: torrent, startingAt: lastViewedFileID)
+            let files = PlaybackPlaylist.files(in: torrent, viewedFileIDs: viewedFileIDs)
             guard let firstFile = files.first else { return }
             let entries = try files.map { file in
-                guard let url = api.streamURL(torrent: torrent, file: file) else {
-                    throw URLError(.badURL)
-                }
+                let url = try playbackURL(torrent: torrent, file: file)
                 return PlaybackPlaylist.Entry(title: file.displayName, url: url)
             }
             let playlistURL = try PlaybackPlaylist.write(entries)
-            preload(torrent: torrent, file: firstFile)
-            try ExternalPlayerLauncher.open(
-                playlistURL,
-                using: choice,
-                customPlayerPath: customPlayerPath,
-                onFailure: { [weak self] error in
-                    Task { @MainActor in
-                        self?.presentPlaybackError(error, language: language)
+            if entries.first?.url.isFileURL == false {
+                preload(torrent: torrent, file: firstFile)
+            }
+            do {
+                try ExternalPlayerLauncher.open(
+                    playlistURL,
+                    using: choice,
+                    customPlayerPath: customPlayerPath,
+                    onFailure: { [weak self] error in
+                        try? FileManager.default.removeItem(at: playlistURL)
+                        Task { @MainActor in
+                            self?.presentPlaybackError(error, language: language)
+                        }
                     }
-                }
-            )
+                )
+            } catch {
+                try? FileManager.default.removeItem(at: playlistURL)
+                throw error
+            }
         } catch {
             presentPlaybackError(error, language: language)
         }
@@ -125,7 +131,7 @@ extension LibraryViewModel {
         )
     }
 
-    private func playbackURL(torrent: NativeTorrent, file: NativeTorrentFile) throws -> URL {
+    func playbackURL(torrent: NativeTorrent, file: NativeTorrentFile) throws -> URL {
         guard let streamURL = api.streamURL(torrent: torrent, file: file) else {
             throw URLError(.badURL)
         }
