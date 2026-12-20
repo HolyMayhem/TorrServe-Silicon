@@ -41,8 +41,13 @@ struct JackettRequestScope {
     }
 
     func resolve(_ link: URL, relativeTo previous: URL?) -> URL? {
-        let directory = baseURL.appendingPathComponent("", isDirectory: true)
-        guard let resolved = URL(string: link.relativeString, relativeTo: previous ?? directory)?.absoluteURL,
+        // An explicitly trailing-slash URL is a directory on every supported Foundation version.
+        guard var directoryComponents = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        if !directoryComponents.percentEncodedPath.hasSuffix("/") {
+            directoryComponents.percentEncodedPath += "/"
+        }
+        guard let directory = directoryComponents.url,
+              let resolved = URL(string: link.relativeString, relativeTo: previous ?? directory)?.absoluteURL,
               var components = URLComponents(url: resolved, resolvingAgainstBaseURL: false) else { return nil }
 
         // Jackett generates /dl/<indexer>?jackett_apikey=… links. Match the route and

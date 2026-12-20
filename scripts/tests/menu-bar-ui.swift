@@ -57,8 +57,10 @@ struct MenuBarUIChecks {
         }
 
         let screen = NSScreen.main!
+        // Leave enough height for the collapsed menu while exercising the scaled QR layout.
+        let anchorY = min(screen.visibleFrame.maxY - 40, screen.visibleFrame.minY + 650)
         let parent = NSWindow(contentRect: NSRect(x: screen.visibleFrame.midX - 300,
-            y: screen.visibleFrame.maxY - 40, width: 600, height: 30),
+            y: anchorY, width: 600, height: 30),
             styleMask: [.borderless], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
         let anchor = NSButton(frame: NSRect(x: 280, y: 4, width: 32, height: 22))
@@ -134,15 +136,26 @@ struct MenuBarUIChecks {
         expect(web == 1 && shown == 1, "Web UI and window clicks reach the existing callbacks")
         expect(downloaded == 1 && quit == 1, "Footer clicks reach the existing callbacks")
 
-        let qrRowFromTop = root.bounds.height - 64
-        click(x: 110, y: root.bounds.height - qrRowFromTop, in: controller)
+        let originalContent = controller.contentView.frame
+        let originalScale = originalContent.height / controller.naturalContentSize.height
+        let qrRowFromTop = (originalContent.maxY - 64) / originalScale
+        let qrColumnFromLeft = (110 - originalContent.minX) / originalScale
+        func clickQR() {
+            let content = controller.contentView.frame
+            let scale = content.height / controller.naturalContentSize.height
+            click(x: content.minX + qrColumnFromLeft * scale,
+                  y: content.maxY - qrRowFromTop * scale, in: controller)
+        }
+        clickQR()
         pump(0.35)
         expect(model.showsQRCode && controller.naturalContentSize.height > collapsed + 180,
                "QR disclosure expands the content")
         expect(controller.window.frame.minY >= screen.visibleFrame.minY,
                "Expanded content stays above the screen edge")
+        expect(controller.contentView.frame.width < controller.naturalContentSize.width,
+               "Expanded QR scales to fit the constrained screen height")
         try snapshot("qr-dark")
-        click(x: 110, y: root.bounds.height - qrRowFromTop, in: controller)
+        clickQR()
         pump(0.35)
         expect(!model.showsQRCode && abs(controller.naturalContentSize.height - collapsed) < 1,
                "Collapsing QR restores the original height")

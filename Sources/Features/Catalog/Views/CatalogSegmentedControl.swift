@@ -16,11 +16,14 @@ struct CatalogSegmentedControl<Value: Hashable>: NSViewRepresentable {
         )
         control.controlSize = .large
         control.segmentDistribution = .fillEqually
-        if #available(macOS 27.0, *) {
+        if #available(macOS 26.0, *) {
             control.borderShape = .capsule
-            control.role = .tabs
-        } else if #available(macOS 26.0, *) {
-            control.borderShape = .capsule
+            #if compiler(>=6.4)
+            if #available(macOS 27.0, *) {
+                control.role = .tabs
+                return control
+            }
+            #endif
             control.selectedSegmentBezelColor = NSColor.secondaryLabelColor.withAlphaComponent(0.26)
         }
         return control

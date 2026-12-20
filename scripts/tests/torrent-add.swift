@@ -116,6 +116,10 @@ private enum Checks {
         try check(resolve(unrelated, server: remote) == unrelated, "Unrelated loopback link changed")
         let disguised = "https://tracker.example" + path
         try check(resolve(disguised, server: remote) == disguised, "A third-party host was rewritten to Jackett")
+        let keylessScope = JackettRequestScope(JackettConfiguration(serverURL: remote, apiKey: "", endpoint: .torznab))!
+        let keylessLink = URL(string: "dl/public?jackett_apikey=")!
+        try check(keylessScope.resolve(keylessLink, relativeTo: nil)?.absoluteString == remote + "/dl/public?jackett_apikey=",
+                  "Keyless Torznab relative link lost the proxy directory")
         print("Address checks passed")
     }
 

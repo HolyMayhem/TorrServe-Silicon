@@ -73,6 +73,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(body=b'<rss><channel><item><title>Automatic result</title><guid>auto</guid>'
                               b'<enclosure url="dl/result?jackett_apikey="/></item></channel></rss>')
             else:
+                print(f"Unexpected automatic Jackett path: {url.path}", file=sys.stderr, flush=True)
                 self.send(404)
         elif url.path in ("/public-jackett/api/v2.0/indexers/all/results/torznab/api", "/public-jackett/torznab/api"):
             parameters = parse_qs(url.query, keep_blank_values=True)
@@ -163,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/empty":
             self.send()
         else:
+            if url.path != "/not-found":
+                print(f"Unexpected fixture path: {url.path}", file=sys.stderr, flush=True)
             self.send(404)
 
     def do_POST(self):
