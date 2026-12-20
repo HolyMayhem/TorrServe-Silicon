@@ -120,22 +120,20 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func applyServerSnapshot(_ values: [NativeTorrent]) {
-        torrents = values
-        metadataByHash = metadataStore.allMetadata()
+        if torrents != values { torrents = values }
+        let metadata = metadataStore.allMetadata()
+        if metadataByHash != metadata { metadataByHash = metadata }
         resolveMetadataIfNeeded(for: values)
 
-        if let selectedTorrentID,
-           !values.contains(where: { $0.id == selectedTorrentID }) {
-            self.selectedTorrentID = nil
-        }
         let availableIDs = Set(values.map(\.id))
-        selectedTorrentIDs.formIntersection(availableIDs)
-        if selectedTorrentID == nil, !selectionWasCleared {
-            selectedTorrentID = selectedTorrents.first?.id ?? values.first?.id
+        var primary = selectedTorrentID.flatMap { availableIDs.contains($0) ? $0 : nil }
+        var selection = selectedTorrentIDs.intersection(availableIDs)
+        if primary == nil, !selectionWasCleared {
+            primary = values.first { selection.contains($0.id) }?.id ?? values.first?.id
         }
-        if let selectedTorrentID {
-            selectedTorrentIDs.insert(selectedTorrentID)
-        }
+        if let primary { selection.insert(primary) }
+        if selectedTorrentID != primary { selectedTorrentID = primary }
+        if selectedTorrentIDs != selection { selectedTorrentIDs = selection }
         setServerConnectionIssue(nil)
     }
 

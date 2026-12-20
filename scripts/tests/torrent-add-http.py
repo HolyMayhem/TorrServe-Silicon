@@ -42,14 +42,62 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(body=TORRENT)
             return
 
-        if url.path == "/proxy/api/v2.0/indexers/all/results/torznab/api":
+        if url.path.startswith("/auto-"):
+            parameters = parse_qs(url.query, keep_blank_values=True)
+            if url.path == "/auto-working/dl/result":
+                self.redirect(MAGNET)
+            elif url.path == "/auto-working/dl/redirect-local":
+                self.redirect(f"http://127.0.0.1:{external.server_port}/public?token=tracker-token")
+            elif parameters.get("apikey") != [""] or self.headers.get("Authorization"):
+                self.send(401)
+            elif parameters.get("q") == ["offline"]:
+                self.send(503)
+            elif url.path == "/auto-primary/api/v2.0/indexers/all/results/torznab/api":
+                if parameters.get("q") == ["first-only"]:
+                    self.send(body=b'<rss><channel><item><title>Primary result</title>'
+                              b'<enclosure url="dl/primary-result"/></item></channel></rss>')
+                else:
+                    self.send(503)
+            elif url.path == "/auto-invalid/torznab/api":
+                self.send(body=b"<html><body>Unavailable</body></html>")
+            elif url.path == "/auto-working/torznab/api":
+                if parameters.get("q") == ["audit-local"]:
+                    private_url = f"http://127.0.0.1:{external.server_port}/public?token=tracker-token"
+                    self.send(body=(f'<rss><channel><item><title>Unsafe download</title><enclosure url="{private_url}"/></item>'
+                                    f'<item><title>Unsafe redirect</title><enclosure url="dl/redirect-local"/>'
+                                    f'<attr name="coverurl" value="{private_url}"/><comments>{private_url}</comments>'
+                                    '</item></channel></rss>').encode())
+                elif parameters.get("q") == ["first-only"]:
+                    self.send(body=b"<rss><channel/></rss>")
+                else:
+                    self.send(body=b'<rss><channel><item><title>Automatic result</title><guid>auto</guid>'
+                              b'<enclosure url="dl/result?jackett_apikey="/></item></channel></rss>')
+            else:
+                print(f"Unexpected automatic Jackett path: {url.path}", file=sys.stderr, flush=True)
+                self.send(404)
+        elif url.path in ("/public-jackett/api/v2.0/indexers/all/results/torznab/api", "/public-jackett/torznab/api"):
+            parameters = parse_qs(url.query, keep_blank_values=True)
+            if parameters.get("apikey") != [""] or self.headers.get("Authorization"):
+                self.send(401)
+            elif parameters.get("t") == ["caps"]:
+                self.send(body=b"<caps/>")
+            elif parameters.get("q") == ["public film"]:
+                self.send(body=(
+                    b'<rss><channel><item><title>Public release</title><guid>public</guid>'
+                    b'<enclosure url="dl/public?jackett_apikey="/></item></channel></rss>'
+                ))
+            else:
+                self.send(400)
+        elif url.path == "/public-jackett/dl/public":
+            self.redirect(MAGNET)
+        elif url.path == "/proxy/api/v2.0/indexers/all/results/torznab/api":
             if query.get("apikey") != [KEY] or self.headers.get("Authorization") != AUTH:
                 self.send(401)
             elif query.get("t") == ["caps"]:
                 self.send(body=b"<caps/>")
             elif query.get("q") == ["cross-origin"]:
                 self.redirect(f"http://127.0.0.1:{external.server_port}/public?token=tracker-token")
-            elif query.get("q") == ["film + title"]:
+            elif query.get("q") in (["film + title"], ["different title"]):
                 def item(name, link):
                     return (
                         f'<item><title>{name}</title><guid>{name}</guid><enclosure url="{link}"/>'
@@ -116,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/empty":
             self.send()
         else:
+            if url.path != "/not-found":
+                print(f"Unexpected fixture path: {url.path}", file=sys.stderr, flush=True)
             self.send(404)
 
     def do_POST(self):
@@ -131,6 +181,15 @@ class Handler(BaseHTTPRequestHandler):
             if TORRENT not in body or b'name="file"' not in body or b'name="save"' not in body:
                 self.send(400)
                 return
+        elif endpoint == "viewed":
+            message = json.loads(body)
+            if message == {"action": "list", "hash": "fixture-hash"}:
+                self.send(body=b'[{"file_index":3},{"file_index":1},{"file_index":999}]')
+            elif message == {"action": "list", "hash": "empty-history"}:
+                self.send(body=b'null')
+            else:
+                self.send(400)
+            return
         elif endpoint == "torrents":
             message = json.loads(body)
             if message.get("action") == "get" and message.get("hash") == "fixture-hash":

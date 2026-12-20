@@ -43,14 +43,14 @@ struct SearchTexts {
     }
     var connectJackett: String { language == .russian ? "Подключите Jackett" : "Connect Jackett" }
     var connectJackettHint: String {
-        language == .russian
-            ? "Укажите адрес и API-ключ из панели Jackett. После этого поиск будет работать прямо внутри TorrServer."
-            : "Enter the address and API key from Jackett. Search will then work directly inside TorrServer."
+        return language == .russian
+            ? "Укажите адрес Jackett. Если сервер требует API-ключ, укажите его тоже."
+            : "Enter the Jackett address and provide an API key if the server requires one."
     }
     var jackettAddress: String { language == .russian ? "Адрес Jackett" : "Jackett address" }
     var apiKey: String { "API key" }
     var apiKeyPlaceholder: String {
-        language == .russian ? "API-ключ из Jackett" : "API key from Jackett"
+        return language == .russian ? "API-ключ (если требуется)" : "API key (if required)"
     }
     var connect: String { language == .russian ? "Подключить" : "Connect" }
     var openProject: String {
@@ -60,7 +60,10 @@ struct SearchTexts {
         language == .russian ? "Jackett подключён и готов к поиску." : "Jackett is connected and ready."
     }
     var enterSettings: String {
-        language == .russian ? "Укажите адрес и API-ключ Jackett." : "Enter the Jackett address and API key."
+        return language == .russian ? "Укажите адрес Jackett." : "Enter the Jackett address."
+    }
+    var automaticJackettUnavailable: String {
+        return language == .russian ? "Публичные серверы Jackett сейчас недоступны." : "Public Jackett servers are currently unavailable."
     }
     var jackettSettings: String { language == .russian ? "Настройки Jackett" : "Jackett Settings" }
     var settingsHint: String {

@@ -62,6 +62,7 @@ struct TorrentSearchSourceOutcome: Sendable {
     let name: String
     let results: [JackettSearchResult]
     let error: String?
+    var jackettConfiguration: JackettConfiguration? = nil
 }
 
 protocol TorrentSearchServing: Sendable {
@@ -141,7 +142,8 @@ enum TorrentSearchIdentity {
                 publishedAt: best.publishedAt ?? other.publishedAt, infoHash: hash ?? best.infoHash,
                 year: best.year.isEmpty ? other.year : best.year,
                 downloadSource: best.downloadURL == nil ? other.downloadSource : best.downloadSource,
-                magnetSource: best.magnetURL == nil ? other.magnetSource : best.magnetSource
+                magnetSource: best.magnetURL == nil ? other.magnetSource : best.magnetSource,
+                automaticJackettConfiguration: best.automaticJackettConfiguration ?? other.automaticJackettConfiguration
             )
         }
         return values

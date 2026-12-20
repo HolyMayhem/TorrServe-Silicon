@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 
 enum MetadataAPIKeyTestState: Equatable {
     case idle
@@ -82,6 +83,10 @@ struct TorrServerUpdateActivity: Equatable {
     }
 }
 
+@Observable final class SidebarSpeed {
+    var text = ""
+}
+
 final class MainWindowModel: ObservableObject {
     @Published var path = ""
     @Published var language: AppLanguage = .systemDefault
@@ -89,7 +94,7 @@ final class MainWindowModel: ObservableObject {
     @Published var statusTooltip = ""
     @Published var statusKind: MainStatusKind = .stopped
     @Published var serverConnectionIssue: String?
-    @Published var currentSpeedText = ""
+    let sidebarSpeed = SidebarSpeed()
 
     @Published var canStart = false
     @Published var canStop = false
@@ -227,7 +232,6 @@ final class MainWindowModel: ObservableObject {
     var onOverviewTranslationModeChanged: ((OverviewTranslationMode) -> Void)?
     var onSpeedUnitChanged: ((SpeedDisplayUnit) -> Void)?
     var onLanguageChanged: ((AppLanguage) -> Void)?
-    var onSectionChanged: ((AppSection) -> Void)?
     var onOpenSettings: ((SettingsCategory) -> Void)?
     var onOpenIINADownload: (() -> Void)?
     var onOpenVLCDownload: (() -> Void)?

@@ -1,4 +1,3 @@
-import Observation
 import SwiftUI
 
 private struct SearchResultsHeaderHeightKey: PreferenceKey {
@@ -9,30 +8,14 @@ private struct SearchResultsHeaderHeightKey: PreferenceKey {
     }
 }
 
-// Scroll geometry changes every frame. Only the indicator observes these values.
-@Observable private final class SearchResultsScrollState {
-    var metrics = AppScrollMetrics.zero
-    var isIndicatorVisible = false
-}
-
-private struct SearchResultsScrollIndicator: View {
-    let state: SearchResultsScrollState
-    let topInset: CGFloat
-
-    var body: some View {
-        AppScrollIndicator(metrics: state.metrics, topInset: topInset, bottomInset: 4,
-                           isVisible: state.isIndicatorVisible)
-    }
-}
-
 struct SearchView: View {
     @ObservedObject var mainModel: MainWindowModel
     @ObservedObject var model: SearchViewModel
-    @ObservedObject var libraryModel: LibraryViewModel
+    let libraryModel: LibraryViewModel
     @FocusState private var searchFieldIsFocused: Bool
     @State private var showsSourceErrors = false
     @State private var resultsHeaderOverlayHeight: CGFloat = 40
-    @State private var resultsScroll = SearchResultsScrollState()
+    @State private var resultsScroll = AppScrollIndicatorState()
 
     private let resultsScrollEdgeFadeHeight: CGFloat = 17
     private let resultsBottomFadeHeight: CGFloat = 40
@@ -71,7 +54,7 @@ struct SearchView: View {
                     Spacer()
                     Toggle(
                         mainModel.language == .russian ? "Связать с карточкой каталога" : "Link to catalog title",
-                        isOn: $model.linkCatalogMetadata
+                        isOn: Binding(get: { return model.linkCatalogMetadata }, set: model.setLinkCatalogMetadata)
                     )
                     .toggleStyle(.checkbox)
                     if context.queries.count > 1 {
@@ -222,7 +205,7 @@ struct SearchView: View {
                 }
                 .onScrollPhaseChange { _, phase in
                     withAnimation(.easeOut(duration: phase.isScrolling ? 0.08 : 0.24)) {
-                        resultsScroll.isIndicatorVisible = phase.isScrolling
+                        resultsScroll.isVisible = phase.isScrolling
                     }
                 }
                 .mask {
@@ -233,7 +216,11 @@ struct SearchView: View {
                     )
                 }
                 .overlay {
-                    SearchResultsScrollIndicator(state: resultsScroll, topInset: resultsHeaderOverlayHeight)
+                    AppScrollIndicatorOverlay(
+                        state: resultsScroll,
+                        topInset: resultsHeaderOverlayHeight,
+                        bottomInset: 4
+                    )
                 }
             }
 

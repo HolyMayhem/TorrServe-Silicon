@@ -6,8 +6,10 @@ import FoundationNetworking
 final class JackettClient: Sendable {
     private let session: URLSession
     private let externalSession: URLSession
+    private let restrictToJackettOrigin: Bool
 
-    init(sessionConfiguration: URLSessionConfiguration = .ephemeral) {
+    init(sessionConfiguration: URLSessionConfiguration = .ephemeral, restrictToJackettOrigin: Bool = false) {
+        self.restrictToJackettOrigin = restrictToJackettOrigin
         sessionConfiguration.urlCredentialStorage = nil
         session = Self.makeSession(sessionConfiguration)
 
@@ -20,6 +22,13 @@ final class JackettClient: Sendable {
     deinit {
         session.finishTasksAndInvalidate()
         externalSession.finishTasksAndInvalidate()
+    }
+
+    static func forAutomaticSearch() -> JackettClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 8
+        return JackettClient(sessionConfiguration: configuration, restrictToJackettOrigin: true)
     }
 
     private static func makeSession(_ configuration: URLSessionConfiguration) -> URLSession {
@@ -51,7 +60,21 @@ final class JackettClient: Sendable {
 
         let parser = JackettTorznabParser(data: data)
         return try parser.parse()
-            .filter { $0.bestDownloadURL != nil }
+            .compactMap { result -> JackettSearchResult? in
+                guard let link = result.bestDownloadURL else { return nil }
+                guard restrictToJackettOrigin else { return result }
+                if link.scheme?.lowercased() != "magnet" {
+                    guard let scope = JackettRequestScope(configuration),
+                          let url = scope.resolve(link, relativeTo: nil),
+                          Self.isHTTP(url), scope.contains(url) else { return nil }
+                }
+                // Public search results must never trigger arbitrary image or browser requests.
+                var safeResult = result
+                safeResult.posterURL = nil
+                safeResult.detailsURL = nil
+                safeResult.automaticJackettConfiguration = configuration
+                return safeResult
+            }
             .sorted { left, right in
                 if left.seeders != right.seeders {
                     return left.seeders > right.seeders
@@ -65,7 +88,8 @@ final class JackettClient: Sendable {
         configuration: JackettConfiguration?
     ) async throws -> JackettDownloadPayload {
         let source = result.preferredLinkSource
-        let scope = source == .jackett ? configuration.flatMap(JackettRequestScope.init) : nil
+        let publicConfiguration = source == .jackett ? result.automaticJackettConfiguration : nil
+        let scope = source == .jackett ? (publicConfiguration ?? configuration).flatMap(JackettRequestScope.init) : nil
         guard let link = result.bestDownloadURL else { throw TorrentAddError.missingLink }
         if link.scheme?.lowercased() == "magnet" {
             return .magnet(try magnet(link, scope: scope))
@@ -79,7 +103,7 @@ final class JackettClient: Sendable {
         guard let url, Self.isHTTP(url),
               scope != nil || source != .jackett else { throw TorrentAddError.invalidLink }
 
-        switch try await fetch(url, scope: scope, source: source, isAPI: false) {
+        switch try await fetch(url, scope: scope, source: source, isAPI: false, restrictToOrigin: publicConfiguration != nil) {
         case .magnet(let magnet):
             return .magnet(magnet)
         case .data(let data):
@@ -98,18 +122,20 @@ final class JackettClient: Sendable {
         _ initialURL: URL,
         scope: JackettRequestScope?,
         source: TorrentSearchLinkSource,
-        isAPI: Bool
+        isAPI: Bool,
+        restrictToOrigin: Bool = false
     ) async throws -> Response {
         var url = initialURL
         var visited = Set<URL>()
         var jackettSecrets = Set<String>()
         var canAuthorize = scope?.contains(initialURL) == true
         let stage = isAPI ? "jackett_api" : "download"
+        let requiresSameOrigin = isAPI || restrictToJackettOrigin || restrictToOrigin
         for hop in 0...10 {
             guard visited.insert(url).inserted else { throw TorrentAddError.redirectLimit }
             let onJackett = scope?.contains(url) == true
             canAuthorize = canAuthorize && onJackett
-            guard (!isAPI || canAuthorize), Self.isHTTP(url),
+            guard (!requiresSameOrigin || canAuthorize), Self.isHTTP(url),
                   onJackett || scope?.exposesCredentials(url, additionalSecrets: jackettSecrets) != true else {
                 throw hop == 0 ? TorrentAddError.invalidLink : TorrentAddError.unsafeRedirect
             }
@@ -174,7 +200,7 @@ final class JackettClient: Sendable {
             throw AppError("Enter a valid Jackett address.")
         }
         var components = URLComponents(
-            url: scope.baseURL.appendingPathComponent("api/v2.0/indexers/all/results/torznab/api"),
+            url: scope.baseURL.appendingPathComponent(configuration.endpoint.rawValue),
             resolvingAgainstBaseURL: false
         )
         components?.queryItems = [

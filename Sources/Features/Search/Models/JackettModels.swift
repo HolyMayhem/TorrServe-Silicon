@@ -1,8 +1,31 @@
 import Foundation
 
 struct JackettConfiguration: Equatable, Sendable {
+    enum Endpoint: String, CaseIterable, Sendable {
+        case jackett = "api/v2.0/indexers/all/results/torznab/api"
+        case torznab = "torznab/api"
+    }
+
     var serverURL: String
     var apiKey: String
+    var endpoint: Endpoint = .jackett
+
+    static let publicServers = [
+        JackettConfiguration(serverURL: "https://jac.red", apiKey: ""),
+        JackettConfiguration(serverURL: "https://jac-red.ru", apiKey: ""),
+        JackettConfiguration(serverURL: "https://jacred.freebie.tom.ru", apiKey: ""),
+        JackettConfiguration(
+            serverURL: "https://jac.black",
+            apiKey: "",
+            endpoint: .torznab
+        ),
+        JackettConfiguration(
+            serverURL: "https://ru.jac.black",
+            apiKey: "",
+            endpoint: .torznab
+        ),
+        JackettConfiguration(serverURL: "https://jr.maxvol.pro", apiKey: ""),
+    ]
 
     var normalizedServerURL: URL? {
         var value = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -18,11 +41,6 @@ struct JackettConfiguration: Equatable, Sendable {
         }
         return url
     }
-
-    var isComplete: Bool {
-        normalizedServerURL != nil
-            && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
 }
 
 enum TorrentSearchLinkSource: String, Sendable {
@@ -37,8 +55,8 @@ struct JackettSearchResult: Identifiable, Equatable, Sendable {
     let tracker: String
     let downloadURL: URL?
     let magnetURL: URL?
-    let posterURL: URL?
-    let detailsURL: URL?
+    var posterURL: URL?
+    var detailsURL: URL?
     let size: Int64
     let seeders: Int
     let peers: Int
@@ -48,6 +66,8 @@ struct JackettSearchResult: Identifiable, Equatable, Sendable {
     let year: String
     var downloadSource: TorrentSearchLinkSource = .torrentSearch
     var magnetSource: TorrentSearchLinkSource = .torrentSearch
+
+    var automaticJackettConfiguration: JackettConfiguration? = nil
 
     var preferredLinkSource: TorrentSearchLinkSource {
         magnetURL == nil ? downloadSource : magnetSource

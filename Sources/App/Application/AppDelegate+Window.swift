@@ -6,9 +6,14 @@ import UniformTypeIdentifiers
 @MainActor
 extension AppDelegate {
     func buildWindow() {
+        let availableFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
+        let initialFrame = availableFrame.insetBy(
+            dx: availableFrame.width / 8,
+            dy: availableFrame.height / 8
+        )
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 680),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            contentRect: initialFrame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -134,9 +139,6 @@ extension AppDelegate {
         mainWindowModel.onLanguageChanged = { [weak self] language in
             self?.setLanguage(language)
         }
-        mainWindowModel.onSectionChanged = { [weak self] section in
-            self?.resizeWindow(for: section)
-        }
         mainWindowModel.onOpenSettings = { [weak self] category in
             self?.showSettingsWindow(category: category)
         }
@@ -210,32 +212,25 @@ extension AppDelegate {
                 searchModel: searchModel
             )
         )
+        // SwiftUI supplies the minimum; AppKit owns the resizable window frame.
+        hostingView.sizingOptions = [.minSize]
         window.contentView = hostingView
-        hostingView.layoutSubtreeIfNeeded()
-
-        let initialContentSize = NSSize(width: 1080, height: 680)
-        serverContentSize = initialContentSize
-        window.setContentSize(initialContentSize)
-        window.contentMinSize = initialContentSize
-        window.contentMaxSize = initialContentSize
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        Self.configureMainWindowFrame(window)
     }
 
-    func resizeWindow(for section: AppSection) {
-        if section == .search {
-            window.styleMask.insert(.resizable)
-            window.contentMinSize = NSSize(width: 980, height: 560)
-            window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            window.standardWindowButton(.zoomButton)?.isEnabled = true
-        } else {
-            window.styleMask.remove(.resizable)
-            window.contentMinSize = serverContentSize
-            window.contentMaxSize = serverContentSize
-            if window.contentRect(forFrameRect: window.frame).size != serverContentSize {
-                window.setContentSize(serverContentSize)
-            }
-            window.standardWindowButton(.zoomButton)?.isEnabled = false
+    static func configureMainWindowFrame(_ window: NSWindow, frameName: String = "TorrServeMainWindow") {
+        let minimumSize = ApplicationRootView.minimumContentSize
+        window.contentMinSize = minimumSize
+        let restored = window.setFrameUsingName(frameName)
+        let contentSize = window.contentRect(forFrameRect: window.frame).size
+        if contentSize.width < minimumSize.width || contentSize.height < minimumSize.height {
+            window.setContentSize(NSSize(width: max(contentSize.width, minimumSize.width),
+                                         height: max(contentSize.height, minimumSize.height)))
+            window.center()
+        } else if !restored {
+            window.center()
         }
+        window.setFrameAutosaveName(frameName)
     }
 
     @objc func showSettingsWindow(_ sender: Any?) {

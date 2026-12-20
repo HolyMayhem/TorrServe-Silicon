@@ -3,6 +3,21 @@ import Foundation
 import UniformTypeIdentifiers
 
 extension LibraryViewModel {
+    var playlistPlayerChoices: [ExternalPlayerChoice] {
+        var choices = detectedPlayers.compactMap { player in
+            return player.applicationURL == nil ? nil : player.choice
+        }
+        choices.append(.systemDefault)
+        if !customPlayerPath.isEmpty {
+            choices.append(.custom)
+        }
+        if let preferredIndex = choices.firstIndex(of: playerChoice) {
+            choices.remove(at: preferredIndex)
+            choices.insert(playerChoice, at: 0)
+        }
+        return choices
+    }
+
     func playOfflineFile(_ url: URL) throws {
         try ExternalPlayerLauncher.open(url, using: playerChoice, customPlayerPath: customPlayerPath)
     }
@@ -43,10 +58,59 @@ extension LibraryViewModel {
         do {
             try launchPlayback(torrent: torrent, file: file, using: choice)
         } catch {
-            alert = AppAlert(
-                title: language == .russian ? "Не удалось открыть плеер" : "Could not open player",
-                message: error.localizedDescription
-            )
+            presentPlaybackError(error, language: language)
+        }
+    }
+
+    func openPlaylist(
+        for torrent: NativeTorrent,
+        from start: PlaybackPlaylist.Start,
+        using choice: ExternalPlayerChoice,
+        language: AppLanguage
+    ) async {
+        do {
+            guard choice != .quickTime else {
+                let message = language == .russian
+                    ? "QuickTime не открывает плейлисты раздач. Выберите плеер с поддержкой M3U в меню над списком файлов."
+                    : "QuickTime cannot open torrent playlists. Choose a player that supports M3U from the menu above the file list."
+                throw AppError(message)
+            }
+
+            let viewedFileIDs: [Int]
+            switch start {
+            case .beginning:
+                viewedFileIDs = []
+            case .furthestViewed:
+                viewedFileIDs = try await api.viewedFileIDs(torrentHash: torrent.hash)
+            }
+            let files = PlaybackPlaylist.files(in: torrent, viewedFileIDs: viewedFileIDs)
+            guard let firstFile = files.first else { return }
+            let entries = try files.map { file in
+                let url = try playbackURL(torrent: torrent, file: file)
+                return PlaybackPlaylist.Entry(title: file.displayName, url: url)
+            }
+            let playlistURL = try PlaybackPlaylist.write(entries)
+            if entries.first?.url.isFileURL == false {
+                preload(torrent: torrent, file: firstFile)
+            }
+            do {
+                try ExternalPlayerLauncher.open(
+                    playlistURL,
+                    using: choice,
+                    customPlayerPath: customPlayerPath,
+                    onFailure: { [weak self] error in
+                        try? FileManager.default.removeItem(at: playlistURL)
+                        Task { @MainActor in
+                            self?.presentPlaybackError(error, language: language)
+                        }
+                    }
+                )
+            } catch {
+                try? FileManager.default.removeItem(at: playlistURL)
+                throw error
+            }
+        } catch {
+            presentPlaybackError(error, language: language)
         }
     }
 
@@ -55,28 +119,40 @@ extension LibraryViewModel {
         file: NativeTorrentFile,
         using choice: ExternalPlayerChoice
     ) throws {
+        let url = try playbackURL(torrent: torrent, file: file)
+        if !url.isFileURL {
+            preload(torrent: torrent, file: file)
+        }
+
+        try ExternalPlayerLauncher.open(
+            url,
+            using: choice,
+            customPlayerPath: customPlayerPath
+        )
+    }
+
+    func playbackURL(torrent: NativeTorrent, file: NativeTorrentFile) throws -> URL {
         guard let streamURL = api.streamURL(torrent: torrent, file: file) else {
             throw URLError(.badURL)
         }
 
-        let playbackURL = offlineDownloadManager.completedDestination(
+        let localURL = offlineDownloadManager.completedDestination(
             sourceURL: streamURL,
             expectedLength: file.length
-        ) ?? streamURL
+        )
+        return localURL ?? streamURL
+    }
 
-        if !playbackURL.isFileURL {
-            Task {
-                await api.beginPreloading(
-                    torrentHash: torrent.hash,
-                    fileID: file.id
-                )
-            }
+    private func preload(torrent: NativeTorrent, file: NativeTorrentFile) {
+        Task {
+            await api.beginPreloading(torrentHash: torrent.hash, fileID: file.id)
         }
+    }
 
-        try ExternalPlayerLauncher.open(
-            playbackURL,
-            using: choice,
-            customPlayerPath: customPlayerPath
+    private func presentPlaybackError(_ error: Error, language: AppLanguage) {
+        alert = AppAlert(
+            title: language == .russian ? "Не удалось открыть плеер" : "Could not open player",
+            message: error.localizedDescription
         )
     }
 

@@ -2,6 +2,8 @@ import SwiftUI
 
 
 struct ApplicationRootView: View {
+    static let minimumContentSize = CGSize(width: 1080, height: 600)
+
     @ObservedObject var mainModel: MainWindowModel
     @ObservedObject var libraryModel: LibraryViewModel
     @ObservedObject var searchModel: SearchViewModel
@@ -28,7 +30,7 @@ struct ApplicationRootView: View {
                 libraryModel: libraryModel,
                 selection: selection
             )
-            .navigationSplitViewColumnWidth(min: 210, ideal: 210, max: 210)
+            .navigationSplitViewColumnWidth(ideal: 210)
         } detail: {
             VStack(spacing: 0) {
                 if !catalogIsActive {
@@ -57,7 +59,7 @@ struct ApplicationRootView: View {
             )
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(minWidth: Self.minimumContentSize.width, minHeight: Self.minimumContentSize.height)
         .background(SettingsVisualStyle.windowBackground)
         .sheet(isPresented: $libraryModel.showsPlayerSetup) {
             PlayerSetupView(
@@ -67,7 +69,6 @@ struct ApplicationRootView: View {
         }
         .onChange(of: mainModel.selectedSection, initial: true) { _, section in
             if section == .search { hasOpenedCatalog = true }
-            mainModel.onSectionChanged?(section)
         }
         .onChange(of: mainModel.showsOfflineSection) { _, visible in
             if !visible, mainModel.selectedSection == .offline {
