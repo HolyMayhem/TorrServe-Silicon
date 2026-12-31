@@ -6,6 +6,46 @@
         <description>Stable TorrServe Silicon application updates.</description>
         <language>en</language>
         <item>
+            <title>2.11</title>
+            <pubDate>Thu, 31 Dec 2026 12:59:39 +0000</pubDate>
+            <link>https://github.com/HolyMayhem/TorrServe-Silicon/releases/tag/v2.11</link>
+            <sparkle:version>45</sparkle:version>
+            <sparkle:shortVersionString>2.11</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# TorrServe Silicon 2.11
+
+## Library Playlists
+
+- Play the full playlist from the library or start from the furthest file marked as viewed in MatriX.
+- Playlists use your local copies for files you’ve already downloaded.
+
+## Jackett Search
+
+- Connect to a Jackett server without an API key when the server allows it.
+- Auto mode switches to another public Jackett server if the current one fails.
+
+## Improvements and Fixes
+
+- Improved scrolling in large libraries. The library uses a thin scroll indicator that fades after scrolling, and scrollbars sit closer to the right edge of their panels.
+- Adjust the width of the library list, and hover over long filenames to see their full names.
+- Refreshed the menu bar panel with smoother opening and closing animations. Click the menu bar icon again to close it.
+- Improved window behavior when TorrServe is set to appear only in the menu bar.
+- The What’s New window appears once after a fresh install or an update to 2.11.
+
+## Acknowledgments
+
+Special thanks to @puzzzik and @dmitrydvm for helping improve TorrServe Silicon.
+
+## System Requirements
+
+macOS 15 or later on a Mac with Apple Silicon.
+
+Happy New Year 2027! 🎉
+]]></description>
+            <enclosure url="https://github.com/HolyMayhem/TorrServe-Silicon/releases/download/v2.11/TorrServer-2.11-macOS-arm64.dmg" length="30218410" type="application/octet-stream" sparkle:edSignature="1z5svXnVDECo5uAybG0FolpuMNP6R72zNvyaXUxi0gSp9mTSjBwiQzlEifnd9/mcNBUBK+AnWMVEPhcXtLsnCA=="/>
+        </item>
+        <item>
             <title>2.10.1</title>
             <pubDate>Fri, 27 Nov 2026 09:15:43 +0000</pubDate>
             <link>https://github.com/HolyMayhem/TorrServe-Silicon/releases/tag/v2.10.1</link>
