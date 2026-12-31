@@ -79,6 +79,8 @@ struct WhatsNewHistory {
     func prepareLaunch(currentBuild: Int, manifest: WhatsNewManifest?, hadPreviousInstallation: Bool) -> Bool {
         guard currentBuild > 0 else { return false }
         let previousBuild = defaults.object(forKey: lastBuildKey) as? Int
+        // Keep the newest launch as the baseline even after a downgrade.
+        guard currentBuild >= (previousBuild ?? 0) else { return false }
         let pendingID = defaults.string(forKey: pendingKey)
         let seenIDs = Set(defaults.stringArray(forKey: seenKey) ?? [])
         defaults.set(currentBuild, forKey: lastBuildKey)
@@ -89,9 +91,10 @@ struct WhatsNewHistory {
             return false
         }
         let isUpgrade = previousBuild.map { currentBuild > $0 } ?? hadPreviousInstallation
-        let isEligibleFreshInstall = previousBuild == nil && !hadPreviousInstallation && manifest.showOnFreshInstall == true
         let isPendingRelaunch = previousBuild == currentBuild && pendingID == manifest.id
-        guard isUpgrade || isEligibleFreshInstall || isPendingRelaunch else {
+        // A release shown on fresh installs is also eligible if this build
+        // previously ran without the announcement, for example as a preview build.
+        guard isUpgrade || manifest.showOnFreshInstall == true || isPendingRelaunch else {
             defaults.removeObject(forKey: pendingKey)
             return false
         }
@@ -99,7 +102,7 @@ struct WhatsNewHistory {
         return true
     }
 
-    func acknowledge(_ id: String) {
+    func recordPresentation(_ id: String) {
         var seenIDs = Set(defaults.stringArray(forKey: seenKey) ?? [])
         seenIDs.insert(id)
         defaults.set(seenIDs.sorted(), forKey: seenKey)

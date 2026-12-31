@@ -22,18 +22,12 @@ struct MainWindowView: View {
     }
 
     private var pageContent: some View {
-        SettingsSearchScrollView {
+        SettingsSearchScrollView(contentMaxWidth: SettingsScreenLayout.contentMaxWidth) {
             settingsSearchContent
                 .padding(.horizontal, SettingsScreenLayout.formContentInset)
                 .padding(.top, SettingsScreenLayout.scrollContentTopPadding)
                 .padding(.bottom, 24)
         }
-        .scrollIndicators(.automatic)
-        .frame(maxWidth: SettingsScreenLayout.contentMaxWidth)
-        .padding(.horizontal, SettingsScreenLayout.horizontalPadding)
-        .padding(.top, SettingsScreenLayout.topPadding)
-        .padding(.bottom, SettingsScreenLayout.bottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var settingsSearchContent: some View {

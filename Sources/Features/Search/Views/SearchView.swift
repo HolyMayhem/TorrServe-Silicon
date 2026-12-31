@@ -312,7 +312,6 @@ struct SearchView: View {
                 language: mainModel.language,
                 serverIsRunning: mainModel.isServerAvailable
             )
-            .padding(16)
         } else {
             VStack(spacing: 12) {
                 Image(systemName: "sparkle.magnifyingglass")

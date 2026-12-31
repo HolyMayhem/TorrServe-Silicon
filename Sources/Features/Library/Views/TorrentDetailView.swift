@@ -8,6 +8,7 @@ struct TorrentDetailView: View {
     let metadata: LibraryMetadata?
     let language: AppLanguage
     let translationMode: OverviewTranslationMode
+    let contentInset: CGFloat
 
     private var texts: LibraryTexts {
         LibraryTexts(language: language)
@@ -111,8 +112,10 @@ struct TorrentDetailView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, contentInset)
 
             statistics
+                .padding(.horizontal, contentInset)
 
             if let progress = offlineDownloadProgress {
                 VStack(spacing: 4) {
@@ -130,9 +133,11 @@ struct TorrentDetailView: View {
                     ProgressView(value: progress.fractionCompleted)
                         .tint(.blue)
                 }
+                .padding(.horizontal, contentInset)
             }
 
             Divider()
+                .padding(.horizontal, contentInset)
 
             filesSection
         }
@@ -141,6 +146,7 @@ struct TorrentDetailView: View {
     private var filesSection: some View {
         VStack(spacing: 6) {
             filesHeader
+                .padding(.horizontal, contentInset)
             if torrent.allFiles.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView()
@@ -200,6 +206,7 @@ struct TorrentDetailView: View {
                         }
                     }
                     .padding(.vertical, 2)
+                    .padding(.horizontal, contentInset)
                     .padding(.trailing, 4)
                 }
             }

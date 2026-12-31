@@ -113,16 +113,18 @@ struct WhatsNewUIChecks {
         parent.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         wait("An eligible upgrade must present once the main window is active") { automatic.presentedWindow?.isVisible == true }
+        expect(defaults.stringArray(forKey: "WhatsNew.SeenIDs") == [automatic.manifest!.id],
+               "Presenting an automatic window records it before Continue")
         automatic.continuePresentation()
-        expect(automatic.presentedWindow == nil, "Continue acknowledges the automatic announcement")
+        expect(automatic.presentedWindow == nil, "Continue closes the automatic announcement")
 
         let reopened = WhatsNewWindowController(defaults: defaults, resourceURL: resource, hadPreviousInstallation: true)
         reopened.prepareLaunch(currentBuild: 43, appVersion: "2.9.1")
         reopened.observePresentationOpportunities(parent: parent) { "ru" }
         parent.makeKeyAndOrderFront(nil)
         pump(0.3)
-        expect(reopened.presentedWindow == nil, "An acknowledged announcement does not reopen")
-        expect(reopened.preview(languageCode: "en", relativeTo: parent), "Developer preview still works after acknowledgement")
+        expect(reopened.presentedWindow == nil, "An already displayed announcement does not reopen")
+        expect(reopened.preview(languageCode: "en", relativeTo: parent), "Developer preview still works after automatic presentation")
         reopened.continuePresentation()
 
         let freshSuite = "TorrServeWhatsNewUITests.Fresh.\(UUID().uuidString)"
@@ -132,6 +134,7 @@ struct WhatsNewUIChecks {
         try JSONSerialization.data(withJSONObject: json).write(to: resource)
         let fresh = WhatsNewWindowController(defaults: freshDefaults, resourceURL: resource, hadPreviousInstallation: false)
         fresh.prepareLaunch(currentBuild: 43, appVersion: "2.10.0")
+        expect(NSApp.setActivationPolicy(.accessory), "The fixture can launch without a Dock icon")
         let playerSetup = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 180), styleMask: [.titled], backing: .buffered, defer: false
         )
@@ -139,10 +142,19 @@ struct WhatsNewUIChecks {
         fresh.observePresentationOpportunities(parent: parent) { "en" }
         pump(0.25)
         expect(fresh.presentedWindow == nil, "A clean-install announcement waits behind first-run setup")
+        expect(freshDefaults.stringArray(forKey: "WhatsNew.SeenIDs") == nil, "Waiting behind setup does not consume the announcement")
         parent.endSheet(playerSetup)
-        wait("The clean-install announcement opens after setup") { fresh.presentedWindow?.isVisible == true }
+        wait("The clean-install announcement opens after setup in menu bar mode") { fresh.presentedWindow?.isVisible == true }
         checkCompleteLayout(fresh.presentedWindow!)
-        fresh.continuePresentation()
+        fresh.presentedWindow?.close()
+
+        let freshRelaunch = WhatsNewWindowController(defaults: freshDefaults, resourceURL: resource, hadPreviousInstallation: true)
+        freshRelaunch.prepareLaunch(currentBuild: 43, appVersion: "2.10.0")
+        freshRelaunch.observePresentationOpportunities(parent: parent) { "en" }
+        parent.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        pump(0.3)
+        expect(freshRelaunch.presentedWindow == nil, "Quitting after display does not repeat the announcement")
 
         print("Native What’s New UI: \(checks) checks passed")
     }

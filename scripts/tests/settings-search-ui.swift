@@ -72,7 +72,7 @@ private struct SearchFixture: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             } else {
-                SettingsSearchScrollView { form }
+                SettingsSearchScrollView(contentMaxWidth: 440) { form }
                     .environment(\.settingsSearchRequest, state.request)
             }
         }
@@ -125,6 +125,14 @@ struct SettingsSearchUIChecks {
 
         state.indexOnly = false
         wait("Real form must mount") { !state.targetFrame.isNull && state.targetFrame.minY > 300 }
+        func findScrollView(in view: NSView) -> NSScrollView? {
+            if let scrollView = view as? NSScrollView { return scrollView }
+            return view.subviews.lazy.compactMap { findScrollView(in: $0) }.first
+        }
+        guard let scrollView = findScrollView(in: host) else { fatalError("Settings scroll view missing") }
+        let viewport = scrollView.convert(scrollView.bounds, to: host)
+        expect(abs(viewport.maxX - host.bounds.maxX) < 1, "The scroll viewport must reach the right edge")
+        expect(abs(state.targetFrame.width - 440) < 1, "The form must keep its maximum width inside the viewport")
         let target = state.entries.first { $0.title == "Setting 39" }!
         state.request = SettingsSearchRequest(entry: target)
         wait("Row search must scroll the last setting fully into view") {

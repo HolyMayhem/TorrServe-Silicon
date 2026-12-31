@@ -740,23 +740,19 @@ extension AppDelegate {
     }
 
     @objc func showAboutPanel(_ sender: Any?) {
-        let version = Bundle.main.object(
-            forInfoDictionaryKey: "CFBundleShortVersionString"
-        ) as? String ?? "2.7.0"
-        let build = Bundle.main.object(
-            forInfoDictionaryKey: "CFBundleVersion"
-        ) as? String ?? "40"
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = .center
         let credits = NSAttributedString(
             string: texts.aboutCredits,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: NSColor.secondaryLabelColor
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: paragraphStyle
             ]
         )
 
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "TorrServer",
-            .applicationVersion: "\(version) (\(build))",
             .credits: credits
         ])
     }

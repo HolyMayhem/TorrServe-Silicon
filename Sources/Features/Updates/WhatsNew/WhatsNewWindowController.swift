@@ -14,7 +14,6 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
     private let hadPreviousInstallation: Bool
     private var appVersion = "—"
     private var pendingAutomaticPresentation = false
-    private var acknowledgesOnContinue = false
     private weak var parentWindow: NSWindow?
     private var languageProvider: (() -> String)?
     private(set) var manifest: WhatsNewManifest?
@@ -73,8 +72,12 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
         guard pendingAutomaticPresentation, presentedWindow == nil,
               NSApp.isActive, let parentWindow, parentWindow.isVisible,
               NSApp.keyWindow === parentWindow, parentWindow.attachedSheet == nil,
-              NSApp.modalWindow == nil else { return }
-        present(languageCode: languageProvider?() ?? "en", relativeTo: parentWindow, acknowledge: true)
+              NSApp.modalWindow == nil, let manifest else { return }
+        present(languageCode: languageProvider?() ?? "en", relativeTo: parentWindow)
+        if presentedWindow?.isVisible == true {
+            history.recordPresentation(manifest.id)
+            pendingAutomaticPresentation = false
+        }
     }
 
     @discardableResult
@@ -83,12 +86,12 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
         if let presentedWindow {
             presentedWindow.makeKeyAndOrderFront(nil)
         } else {
-            present(languageCode: languageCode, relativeTo: parent, acknowledge: false)
+            present(languageCode: languageCode, relativeTo: parent)
         }
         return true
     }
 
-    private func present(languageCode: String, relativeTo parent: NSWindow?, acknowledge: Bool) {
+    private func present(languageCode: String, relativeTo parent: NSWindow?) {
         guard let manifest else { return }
         let content = WhatsNewView(
             manifest: manifest, languageCode: languageCode, appVersion: appVersion,
@@ -131,7 +134,6 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
         }
         window.contentMinSize = size
         window.contentMaxSize = size
-        acknowledgesOnContinue = acknowledge
         presentedWindow = window
         window.contentView = hostingView
         window.setContentSize(size)
@@ -144,21 +146,20 @@ final class WhatsNewWindowController: NSObject, NSWindowDelegate {
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
+        if !window.isVisible {
+            presentedWindow = nil
+            window.close()
+        }
     }
 
     func continuePresentation() {
         guard let window = presentedWindow else { return }
-        if acknowledgesOnContinue, let manifest {
-            history.acknowledge(manifest.id)
-            pendingAutomaticPresentation = false
-        }
         presentedWindow = nil
-        acknowledgesOnContinue = false
         window.close()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // Continue is the single acknowledgement action, including for Command-W.
+        // Continue is the only dismissal action, including for Command-W.
         false
     }
 }

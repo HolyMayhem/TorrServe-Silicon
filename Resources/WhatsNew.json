@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "library-playlists-jackett-45",
-  "enabled": false,
+  "enabled": true,
   "showOnFreshInstall": true,
   "build": 45,
   "detailsURL": "https://github.com/HolyMayhem/TorrServe-Silicon/releases",
@@ -27,8 +27,13 @@
           "body": "Меняйте размер окна и ширину панелей. Прокрутка стала плавнее, а полные имена файлов доступны при наведении."
         },
         {
+          "symbol": "macwindow",
+          "title": "Панель в строке меню",
+          "body": "Слегка обновили оформление панели. Теперь она плавно открывается и закрывается."
+        },
+        {
           "symbol": "heart.fill",
-          "title": "Спасибо, @puzzzik!",
+          "title": "Спасибо, @puzzzik и @dmitrydvm!",
           "body": "За предложенные улучшения и вклад в развитие TorrServe Silicon."
         }
       ]
@@ -54,8 +59,13 @@
           "body": "Resize the window and adjust panel widths. Scrolling is smoother, and hovering over a filename reveals its full name."
         },
         {
+          "symbol": "macwindow",
+          "title": "Menu bar panel",
+          "body": "We refreshed the panel’s appearance. It now opens and closes smoothly."
+        },
+        {
           "symbol": "heart.fill",
-          "title": "Thank you, @puzzzik!",
+          "title": "Thank you, @puzzzik and @dmitrydvm!",
           "body": "For proposing and contributing improvements to TorrServe Silicon."
         }
       ]

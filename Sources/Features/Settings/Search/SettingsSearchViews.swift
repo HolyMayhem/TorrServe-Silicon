@@ -141,9 +141,11 @@ extension View {
 }
 
 struct SettingsSearchScrollView<Content: View>: View {
+    let contentMaxWidth: CGFloat
     let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    init(contentMaxWidth: CGFloat, @ViewBuilder content: () -> Content) {
+        self.contentMaxWidth = contentMaxWidth
         self.content = content()
     }
     @Environment(\.settingsSearchRequest) private var request
@@ -159,8 +161,12 @@ struct SettingsSearchScrollView<Content: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                content.environment(\.settingsSearchHighlight, highlightedRequest)
+                content
+                    .environment(\.settingsSearchHighlight, highlightedRequest)
+                    .frame(maxWidth: contentMaxWidth)
+                    .frame(maxWidth: .infinity)
             }
+                .scrollIndicators(.automatic)
                 .onPreferenceChange(SettingsSearchEntriesKey.self) { entries in
                     availableIDs = Set(entries.map(\.id))
                 }

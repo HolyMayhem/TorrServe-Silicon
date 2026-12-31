@@ -85,6 +85,7 @@ struct SearchResultDetail: View {
     let texts: SearchTexts
     let language: AppLanguage
     let serverIsRunning: Bool
+    private let contentInset: CGFloat = 16
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -115,6 +116,7 @@ struct SearchResultDetail: View {
                 }
                 Spacer()
             }
+            .padding(.horizontal, contentInset)
 
             HStack(spacing: 8) {
                 statistic(
@@ -131,16 +133,20 @@ struct SearchResultDetail: View {
                 )
                 Spacer()
             }
+            .padding(.horizontal, contentInset)
 
             Divider()
+                .padding(.horizontal, contentInset)
 
             Text(texts.description)
                 .font(.headline)
+                .padding(.horizontal, contentInset)
 
             if result.summary.isEmpty {
                 Text(texts.noDescription)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, contentInset)
             } else {
                 ScrollView {
                     Text(result.summary)
@@ -148,6 +154,7 @@ struct SearchResultDetail: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
+                        .padding(.horizontal, contentInset)
                 }
             }
 
@@ -157,11 +164,13 @@ struct SearchResultDetail: View {
                 Label(texts.startServerFirst, systemImage: "bolt.slash")
                     .font(.caption)
                     .foregroundStyle(.orange)
+                    .padding(.horizontal, contentInset)
             }
 
             if result.detailsURL != nil {
                 Button(texts.openSource) { model.openDetails(for: result) }
                     .buttonStyle(.link)
+                    .padding(.horizontal, contentInset)
             }
 
             HStack {
@@ -188,7 +197,9 @@ struct SearchResultDetail: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(model.addingResultID != nil || !serverIsRunning)
             }
+            .padding(.horizontal, contentInset)
         }
+        .padding(.vertical, contentInset)
     }
 
     @ViewBuilder

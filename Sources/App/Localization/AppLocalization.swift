@@ -264,6 +264,7 @@ struct Texts {
         language == .russian ? "Автозапуск не изменен" : "Open at Login was not changed"
     }
     var aboutCredits: String {
-        "Created for Holy Mayhem\nNative macOS GUI for TorrServer"
+        let thanks = language == .russian ? "Особая благодарность" : "Special thanks"
+        return "Created for Holy Mayhem\nNative macOS GUI for TorrServer\n\n\(thanks)\n@puzzzik · @dmitrydvm"
     }
 }

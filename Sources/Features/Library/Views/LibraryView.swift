@@ -158,10 +158,12 @@ struct LibraryView: View {
             Group {
                 if !mainModel.isServerAvailable && mainModel.libraryScrollPreview.isEmpty {
                     serverUnavailable
+                        .padding(.horizontal, libraryContentInset)
                         .padding(.top, compactHeaderHeight)
                         .padding(.bottom, compactFooterHeight)
                 } else if torrents.isEmpty && preview.isEmpty {
                     emptyLibrary
+                        .padding(.horizontal, libraryContentInset)
                         .padding(.top, compactHeaderHeight)
                         .padding(.bottom, compactFooterHeight)
                 } else {
@@ -169,6 +171,7 @@ struct LibraryView: View {
                         LazyVStack(spacing: 6) {
                             torrentRows(torrents, preview: preview)
                         }
+                        .padding(.horizontal, libraryContentInset)
                         .padding(.top, compactHeaderHeight)
                         .padding(.bottom, compactFooterHeight)
                         .padding(.vertical, 2)
@@ -217,8 +220,8 @@ struct LibraryView: View {
                         if $0 > 0 { compactFooterHeight = $0 }
                     }
             }
+            .padding(.horizontal, libraryContentInset)
         }
-        .padding(.horizontal, libraryContentInset)
         .padding(.top, 14)
         .overlay {
             if model.isDropTargeted {
@@ -458,9 +461,10 @@ struct LibraryView: View {
                 offlineDownloadManager: offlineDownloadManager,
                 metadata: model.metadata(for: torrent),
                 language: mainModel.language,
-                translationMode: mainModel.overviewTranslationMode
+                translationMode: mainModel.overviewTranslationMode,
+                contentInset: libraryContentInset
             )
-            .padding(14)
+            .padding(.vertical, 14)
         } else {
             VStack(spacing: 12) {
                 Image(systemName: "film.stack")

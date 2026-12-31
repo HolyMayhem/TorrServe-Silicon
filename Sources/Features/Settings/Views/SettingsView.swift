@@ -24,7 +24,7 @@ struct SettingsView: View {
     }
 
     private var pageContent: some View {
-        SettingsSearchScrollView {
+        SettingsSearchScrollView(contentMaxWidth: SettingsScreenLayout.contentMaxWidth) {
             VStack(spacing: SettingsScreenLayout.sectionSpacing) {
                 categorySections
             }
@@ -32,12 +32,6 @@ struct SettingsView: View {
             .padding(.top, SettingsScreenLayout.scrollContentTopPadding)
             .padding(.bottom, 24)
         }
-        .scrollIndicators(.automatic)
-        .frame(maxWidth: SettingsScreenLayout.contentMaxWidth)
-        .padding(.horizontal, SettingsScreenLayout.horizontalPadding)
-        .padding(.top, SettingsScreenLayout.topPadding)
-        .padding(.bottom, SettingsScreenLayout.bottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             if category == .downloads {
                 offlineDownloadManager.refreshCompletedDownloads()

@@ -4,9 +4,6 @@ import SwiftUI
 enum SettingsScreenLayout {
     static let contentMaxWidth: CGFloat = 740
     static let formContentInset: CGFloat = 20
-    static let horizontalPadding: CGFloat = 0
-    static let topPadding: CGFloat = 0
-    static let bottomPadding: CGFloat = 0
     static let sectionSpacing: CGFloat = 20
     static let scrollContentTopPadding: CGFloat = 20
     static let collapsedHeaderLeadingPadding: CGFloat = 180
