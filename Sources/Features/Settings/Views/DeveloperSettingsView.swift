@@ -87,6 +87,8 @@ struct DeveloperSettingsView: View {
 
             OfflineDownloadsPreviewControls(model: model, preview: model.offlineDownloadsPreview)
 
+            libraryScrollPreview
+
             MatrixDowngradeSettingsView(model: model)
 
             ServerSettingsGroup(
@@ -137,6 +139,40 @@ struct DeveloperSettingsView: View {
                     testRow(event)
                 }
             }
+        }
+    }
+
+    private var libraryScrollPreview: some View {
+        let title = isRussian ? "Тест прокрутки библиотеки" : "Library scroll test"
+        let count = model.libraryScrollPreview.count
+        return ServerSettingsGroup(
+            title: title,
+            footer: isRussian
+                ? "Выбранное число заменяет предыдущий тестовый набор. Тестовые раздачи видны в библиотеке до перезапуска. Данные TorrServer не меняются."
+                : "The selected count replaces the previous test set. Tests appear in the library until you restart. TorrServer data is unchanged."
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(LibraryScrollPreviewSize.allCases, id: \.self) { size in
+                        Button(isRussian ? "Добавить \(size.rawValue)" : "Add \(size.rawValue)") {
+                            model.setLibraryScrollPreview(size)
+                        }
+                        .disabled(count == size.rawValue)
+                    }
+                    Spacer(minLength: 0)
+                    Button(isRussian ? "Удалить тестовые" : "Remove test torrents") {
+                        model.setLibraryScrollPreview(nil)
+                    }
+                    .disabled(count == 0)
+                }
+                if count > 0 {
+                    Text(isRussian ? "Тестовых раздач: \(count)" : "Test torrents: \(count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 12)
+            .searchableSetting(title)
         }
     }
 

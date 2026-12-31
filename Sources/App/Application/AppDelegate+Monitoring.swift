@@ -270,7 +270,7 @@ extension AppDelegate {
         mainWindowModel.autoUpdateTorrServer = UserDefaults.standard.bool(
             forKey: autoUpdateTorrServerKey
         )
-        mainWindowModel.hideDockIcon = UserDefaults.standard.bool(forKey: hideDockIconKey)
+        mainWindowModel.hideDockIcon = NSApp.activationPolicy() == .accessory
         if !isNotificationAuthorizationPending {
             mainWindowModel.notificationsEnabled = UserDefaults.standard.bool(
                 forKey: notificationsEnabledKey

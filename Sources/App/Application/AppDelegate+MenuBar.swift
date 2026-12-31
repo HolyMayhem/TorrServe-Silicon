@@ -15,13 +15,16 @@ extension AppDelegate {
         statusItem.button?.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(toggleStatusPopover(_:))
-        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
 
         var preferences = menuBarPreferencesStore.load()
         if !preferences.isIconVisible,
            UserDefaults.standard.bool(forKey: hideDockIconKey) {
-            UserDefaults.standard.set(false, forKey: hideDockIconKey)
-            applyActivationPolicy()
+            if applyActivationPolicy(hideDockIcon: false) {
+                UserDefaults.standard.set(false, forKey: hideDockIconKey)
+            } else {
+                preferences.isIconVisible = true
+            }
         }
         preferences.sectionOrder = MenuBarPreferences.normalizedOrder(
             preferences.sectionOrder
@@ -71,13 +74,20 @@ extension AppDelegate {
         popoverModel.onQRCodeVisibilityChanged = { [weak self] in
             self?.synchronizePopoverLayout()
         }
-        statusPopover = MenuBarPopoverController(model: popoverModel)
+        configureStatusPopover(nonactivating: NSApp.activationPolicy() == .accessory)
+        refreshQRCode()
+    }
+
+    private func configureStatusPopover(nonactivating: Bool) {
+        statusPopover?.performClose(nil, animated: false)
+        statusPopover = MenuBarPopoverController(model: popoverModel, nonactivating: nonactivating)
+        statusPopover.shouldKeepOpenOnKeyLoss = { [weak self] in
+            NSEvent.pressedMouseButtons != 0 && self?.statusButtonContainsMouse() == true
+        }
         statusPopover.onClose = { [weak self] in
             self?.stopMonitoringPopoverDismissal()
             self?.cancelMenuBarCacheRefresh()
         }
-
-        refreshQRCode()
     }
 
     @objc func toggleStatusPopover(_ sender: Any?) {
@@ -87,12 +97,15 @@ extension AppDelegate {
             statusPopover.performClose(sender)
             return
         }
+        let nonactivating = NSApp.activationPolicy() == .accessory || !NSApp.isActive
+        if statusPopover.isNonactivating != nonactivating {
+            configureStatusPopover(nonactivating: nonactivating)
+        }
 
         refreshQRCode()
         popoverModel.showsQRCode = popoverModel.preferences.showsQRCode
             && popoverModel.preferences.expandsQRCodeOnOpen
         refreshPopoverMaterial()
-        NSApp.activate(ignoringOtherApps: true)
         statusPopover.show(relativeTo: button)
         beginMonitoringPopoverDismissal()
     }
@@ -112,7 +125,7 @@ extension AppDelegate {
 
             let popoverWindow = self.statusPopover.window
             let statusItemWindow = self.statusItem.button?.window
-            if event.window === popoverWindow || event.window === statusItemWindow {
+            if event.window === popoverWindow || event.window === statusItemWindow || self.statusButtonContainsMouse() {
                 return event
             }
 
@@ -123,11 +136,18 @@ extension AppDelegate {
         globalPopoverEventMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
+            let location = NSEvent.mouseLocation
             DispatchQueue.main.async {
-                guard self?.statusPopover.isShown == true else { return }
-                self?.statusPopover.performClose(nil)
+                guard let self, self.statusPopover.isShown,
+                      !self.statusButtonContainsMouse(at: location) else { return }
+                self.statusPopover.performClose(nil)
             }
         }
+    }
+
+    private func statusButtonContainsMouse(at location: NSPoint = NSEvent.mouseLocation) -> Bool {
+        guard let button = statusItem.button, let window = button.window else { return false }
+        return window.convertToScreen(button.convert(button.bounds, to: nil)).contains(location)
     }
 
     func stopMonitoringPopoverDismissal() {

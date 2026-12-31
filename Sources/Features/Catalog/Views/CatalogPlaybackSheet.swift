@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct CatalogPlaybackSheet: View {
+    fileprivate static let fileFadeLength: CGFloat = 12
+
     fileprivate struct FileRow: Equatable {
         let id: String
         let file: NativeTorrentFile
@@ -21,6 +23,7 @@ struct CatalogPlaybackSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var loadedTorrent: NativeTorrent?
     @State private var fileRows: [FileRow] = []
+    @State private var fileScroll = AppScrollIndicatorState()
     @State private var selectedFile: String?
     @State private var loadingFailed = false
     @State private var playbackError: String?
@@ -34,8 +37,9 @@ struct CatalogPlaybackSheet: View {
             Text(torrent.displayTitle).foregroundStyle(.secondary).lineLimit(2)
 
             if !fileRows.isEmpty {
-                CatalogFileTable(rows: fileRows, selection: $selectedFile)
+                CatalogFileTable(rows: fileRows, selection: $selectedFile, scrollState: fileScroll)
                     .frame(minHeight: 140, maxHeight: 270)
+                    .mask { AppVerticalScrollEdgeMask(fadeLength: Self.fileFadeLength) { fileScroll.fade } }
             } else if loadingFailed {
                 Label(text("No playable files are available yet.", "Файлы для воспроизведения пока недоступны."),
                       systemImage: "exclamationmark.circle")
@@ -72,7 +76,7 @@ struct CatalogPlaybackSheet: View {
             }
         }
         .padding(20)
-        .frame(idealWidth: 500)
+        .frame(width: 500)
         .task(id: retry) { await loadFiles() }
     }
 
@@ -110,6 +114,7 @@ struct CatalogPlaybackSheet: View {
 private struct CatalogFileTable: NSViewRepresentable {
     let rows: [CatalogPlaybackSheet.FileRow]
     @Binding var selection: String?
+    let scrollState: AppScrollIndicatorState
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -127,18 +132,65 @@ private struct CatalogFileTable: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.documentView = table
+        context.coordinator.observeScroll(scroll, state: scrollState)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? NSTableView else { return }
         context.coordinator.update(table, rows: rows, selection: $selection)
+        context.coordinator.scheduleScrollUpdate()
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         private var rows: [CatalogPlaybackSheet.FileRow] = []
         private var selection: Binding<String?>?
         private var applyingUpdate = false
+        private weak var scrollView: NSScrollView?
+        private weak var scrollState: AppScrollIndicatorState?
+        private var scrollObservers: [NSObjectProtocol] = []
+        private var scrollUpdateScheduled = false
+
+        deinit {
+            scrollObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        }
+
+        func observeScroll(_ scroll: NSScrollView, state: AppScrollIndicatorState) {
+            scrollView = scroll
+            scrollState = state
+            scroll.contentView.postsBoundsChangedNotifications = true
+            scroll.documentView?.postsFrameChangedNotifications = true
+            let notifications: [(Notification.Name, NSView?)] = [
+                (NSView.boundsDidChangeNotification, scroll.contentView),
+                (NSView.frameDidChangeNotification, scroll.documentView)
+            ]
+            for (name, view) in notifications {
+                guard let view else { continue }
+                scrollObservers.append(NotificationCenter.default.addObserver(
+                    forName: name, object: view, queue: .main
+                ) { [weak self] _ in
+                    self?.scheduleScrollUpdate()
+                })
+            }
+        }
+
+        func scheduleScrollUpdate() {
+            guard !scrollUpdateScheduled else { return }
+            scrollUpdateScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scrollUpdateScheduled = false
+                guard let scroll = self.scrollView, let document = scroll.documentView else { return }
+                var metrics = AppScrollMetrics.zero
+                metrics.offset = scroll.documentVisibleRect.minY - document.bounds.minY
+                metrics.contentLength = document.bounds.height
+                metrics.containerLength = scroll.documentVisibleRect.height
+                let fade = AppVerticalScrollEdgeMask.strengths(
+                    metrics: metrics, fadeLength: CatalogPlaybackSheet.fileFadeLength
+                )
+                if self.scrollState?.fade != fade { self.scrollState?.fade = fade }
+            }
+        }
 
         func update(_ table: NSTableView, rows: [CatalogPlaybackSheet.FileRow], selection: Binding<String?>) {
             self.selection = selection
@@ -171,7 +223,9 @@ private struct CatalogFileTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row index: Int) -> NSView? {
             let cell = tableView.makeView(withIdentifier: FileCell.reuseIdentifier, owner: self) as? FileCell
                 ?? FileCell()
-            cell.textField?.stringValue = rows[index].file.displayName
+            let name = rows[index].file.displayName
+            cell.textField?.stringValue = name
+            cell.toolTip = name
             cell.sizeLabel.stringValue = rows[index].size
             return cell
         }
@@ -186,7 +240,8 @@ private struct CatalogFileTable: NSViewRepresentable {
             identifier = Self.reuseIdentifier
 
             let title = NSTextField(labelWithString: "")
-            title.lineBreakMode = .byTruncatingTail
+            title.lineBreakMode = .byTruncatingMiddle
+            title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             sizeLabel.textColor = .secondaryLabelColor
             sizeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
             textField = title

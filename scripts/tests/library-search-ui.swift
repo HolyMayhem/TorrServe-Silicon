@@ -19,6 +19,38 @@ private struct SearchFixture: View {
     }
 }
 
+@MainActor
+private final class ScrollFixtureState: ObservableObject {
+    @Published var target: Int? = nil
+}
+
+private struct ScrollFixture: View {
+    @ObservedObject var state: ScrollFixtureState
+    let count: Int
+    let usesNativeIndicator: Bool
+    var scrollAnimation: Animation? = nil
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            AppFadingScrollView(usesNativeIndicator: usesNativeIndicator) {
+                LazyVStack(spacing: 0) {
+                    ForEach(0..<count, id: \.self) { index in
+                        Rectangle().fill(Color(red: 1, green: 0, blue: 0)).frame(height: 32).id(index)
+                    }
+                }
+            }
+            .onChange(of: state.target) { _, target in
+                guard let target else { return }
+                withAnimation(scrollAnimation) {
+                    proxy.scrollTo(target, anchor: target == count - 1 ? .bottom : .top)
+                }
+            }
+        }
+        .frame(width: 200, height: 160)
+        .background(.white)
+    }
+}
+
 @main
 struct LibrarySearchUIChecks {
     @MainActor static func main() {
@@ -100,6 +132,114 @@ struct LibrarySearchUIChecks {
             expect(abs(clickedEditor.convert(clickedEditor.bounds, to: field).minX - field.searchTextBounds.minX) <= 1,
                    "Mouse focus must use the same text inset as keyboard focus")
         }
+        func scrollPixels(
+            _ count: Int, targets: [Int?], usesNativeIndicator: Bool = false
+        ) -> [(top: CGFloat, middle: CGFloat, bottom: CGFloat)] {
+            let state = ScrollFixtureState()
+            let host = NSHostingView(rootView: ScrollFixture(
+                state: state, count: count, usesNativeIndicator: usesNativeIndicator
+            ))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 160),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            return targets.map { target in
+                state.target = target
+                pump()
+                host.layoutSubtreeIfNeeded()
+                pump()
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                    fatalError("Scroll mask bitmap unavailable")
+                }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let x = bitmap.pixelsWide / 2
+                func green(_ y: Int) -> CGFloat {
+                    bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!.greenComponent
+                }
+                return (green(2), green(bitmap.pixelsHigh / 2), green(bitmap.pixelsHigh - 3))
+            }
+        }
+
+        let samples = scrollPixels(24, targets: [nil, 8, 23])
+        let start = samples[0], middle = samples[1], end = samples[2]
+        expect(abs(start.top - start.middle) < 0.05 && start.bottom > start.middle + 0.3, "At the start only the bottom should fade: \(start)")
+        expect(middle.top > middle.middle + 0.3 && middle.bottom > middle.middle + 0.3 && abs(middle.middle - start.middle) < 0.05,
+               "Both edges should fade in the middle without dimming the rows: \(middle)")
+        expect(end.top > end.middle + 0.3 && abs(end.bottom - end.middle) < 0.05, "At the end the last row should be fully visible: \(end)")
+        let short = scrollPixels(5, targets: [nil])[0]
+        expect(abs(short.top - short.middle) < 0.05 && abs(short.bottom - short.middle) < 0.05, "A list that fits should not fade: \(short)")
+
+        let native = scrollPixels(1000, targets: [nil, 500, 999], usesNativeIndicator: true)
+        expect(abs(native[0].top - native[0].middle) < 0.05 && native[0].bottom > native[0].middle + 0.3,
+               "The long list should fade at its bottom with the native scroller")
+        expect(native[1].top > native[1].middle + 0.3 && native[1].bottom > native[1].middle + 0.3,
+               "Both edges should fade in the middle of the long list")
+        expect(native[2].top > native[2].middle + 0.3 && abs(native[2].bottom - native[2].middle) < 0.05,
+               "The final row of the long list should be fully visible")
+
+        do {
+            let state = ScrollFixtureState()
+            let host = NSHostingView(rootView: ScrollFixture(
+                state: state, count: 24, usesNativeIndicator: false, scrollAnimation: .linear(duration: 0.75)
+            ))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 160),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFront(nil)
+            defer { window.close() }
+
+            func indicatorWidth() -> CGFloat {
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                    fatalError("Scroll indicator bitmap unavailable")
+                }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+                let edgeInset = Int(18 * scale)
+                let trailingBand = (bitmap.pixelsWide - edgeInset)..<bitmap.pixelsWide
+                let widestRow = (edgeInset..<(bitmap.pixelsHigh - edgeInset)).map { y in
+                    let rowGreen = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)!
+                        .usingColorSpace(.deviceRGB)!.greenComponent
+                    return trailingBand.count { x in
+                        let color = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
+                        return abs(color.greenComponent - rowGreen) > 0.12
+                    }
+                }.max() ?? 0
+                return CGFloat(widestRow) / scale
+            }
+
+            pump()
+            host.layoutSubtreeIfNeeded()
+            pump()
+            let idleWidth = indicatorWidth()
+            expect(idleWidth == 0, "The indicator should start hidden: \(idleWidth)")
+            state.target = 9
+            pump()
+            pump()
+            let visibleWidth = indicatorWidth()
+            expect(abs(visibleWidth - 3) <= 0.5, "Scrolling should show a 3-point indicator: \(visibleWidth)")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.75))
+            expect(indicatorWidth() == 0, "The indicator should fade out after scrolling")
+        }
+
+        var metrics = AppScrollMetrics.zero
+        metrics.contentLength = 32_000
+        metrics.containerLength = 160
+        metrics.offset = 200
+        let middleFade = AppVerticalScrollEdgeMask.strengths(metrics: metrics, fadeLength: 17)
+        metrics.offset = 2_000
+        expect(AppVerticalScrollEdgeMask.strengths(metrics: metrics, fadeLength: 17) == middleFade,
+               "Scrolling through the middle should not change fade state")
+
+        for size in LibraryScrollPreviewSize.allCases {
+            let torrents = size.torrents(language: .english)
+            expect(torrents.count == size.rawValue, "The preview must contain the selected number of rows")
+            expect(Set(torrents.map(\.id)).count == torrents.count, "The preview rows must have unique identities")
+            expect(torrents.allSatisfy { $0.hash.isEmpty && $0.poster.isEmpty && $0.allFiles.isEmpty },
+                   "Preview rows must never carry a server hash, a remote poster, or a playable file")
+        }
+
         print("Native library search UI: \(checks) checks passed")
     }
 }

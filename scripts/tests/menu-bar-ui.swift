@@ -14,7 +14,7 @@ struct MenuBarUIChecks {
             checks += 1
             guard condition() else { fatalError(message) }
         }
-        func pump(_ seconds: TimeInterval = 0.25) {
+        func pump(_ seconds: TimeInterval = 0.38) {
             let deadline = Date().addingTimeInterval(seconds)
             repeat {
                 while let event = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
@@ -26,18 +26,31 @@ struct MenuBarUIChecks {
         func descendants(_ root: NSView) -> [NSView] {
             [root] + root.subviews.flatMap { descendants($0) }
         }
+        func sharesAnchor(_ first: NSRect, _ second: NSRect) -> Bool {
+            abs(first.midX - second.midX) < 1 && abs(first.maxY - second.maxY) < 1
+        }
+        func surfaceFrame(_ controller: MenuBarPopoverController) -> NSRect {
+            guard let container = controller.window.contentView, let surface = container.subviews.first else {
+                fatalError("Popover surface missing")
+            }
+            return controller.window.convertToScreen(container.convert(surface.frame, to: nil))
+        }
+        var activationAnchor: NSView?
         func activate(_ controller: MenuBarPopoverController) {
-            guard !controller.window.isKeyWindow else { return }
+            if controller.isShown && controller.window.isKeyWindow && controller.window.alphaValue == 1 { return }
             controller.synchronizeLayout()
             NSApp.activate(ignoringOtherApps: true)
             let deadline = Date().addingTimeInterval(5)
             repeat {
-                controller.window.makeKeyAndOrderFront(nil)
+                if !controller.isShown, let activationAnchor {
+                    controller.show(relativeTo: activationAnchor)
+                } else if !controller.window.isKeyWindow {
+                    controller.window.makeKeyAndOrderFront(nil)
+                }
                 pump(0.05)
-            } while !controller.window.isKeyWindow && Date() < deadline
-            guard controller.isShown && controller.window.isKeyWindow else {
-                fatalError("Native mouse checks require an active menu window")
-            }
+                if controller.isShown && controller.window.isKeyWindow && controller.window.alphaValue == 1 { return }
+            } while Date() < deadline
+            fatalError("Native mouse checks require an active menu window after its animation")
         }
         // Exercise real hit testing and button tracking at the approved layout's
         // control centers, without requiring Accessibility permission on CI.
@@ -64,6 +77,7 @@ struct MenuBarUIChecks {
             styleMask: [.borderless], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
         let anchor = NSButton(frame: NSRect(x: 280, y: 4, width: 32, height: 22))
+        activationAnchor = anchor
         parent.contentView!.addSubview(anchor)
         parent.orderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -90,22 +104,10 @@ struct MenuBarUIChecks {
         let qrOutput = filter.outputImage!.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
         let qr = CIContext().createCGImage(qrOutput, from: qrOutput.extent)!
         model.qrImage = NSImage(cgImage: qr, size: NSSize(width: 180, height: 180))
-        let controller = MenuBarPopoverController(model: model)
+        let controller = MenuBarPopoverController(model: model, reduceMotion: { false })
         var closed = 0
         controller.onClose = { closed += 1 }
-        controller.show(relativeTo: anchor)
-        pump()
-        activate(controller)
-        expect(controller.isShown && controller.window.isKeyWindow, "Popover opens and accepts keyboard focus")
-        expect(abs(controller.naturalContentSize.width - 380) < 1, "Keep the approved content width")
         let root = controller.window.contentView!
-        let surfaces = descendants(root).compactMap { $0 as? NSVisualEffectView }
-        expect(surfaces.count == 1 && surfaces[0].material == .popover
-               && surfaces[0].blendingMode == .behindWindow && surfaces[0].maskImage != nil,
-               "A single system blur surface covers the menu and follows its rounded arrow shape")
-        expect(controller.window.frame.minX >= screen.visibleFrame.minX && controller.window.frame.maxX <= screen.visibleFrame.maxX,
-               "Popover stays horizontally on screen")
-        let collapsed = controller.naturalContentSize.height
         func snapshot(_ name: String) throws {
             guard let directory = ProcessInfo.processInfo.environment["MENU_BAR_SNAPSHOT_DIR"] else { return }
             let target = URL(fileURLWithPath: directory, isDirectory: true)
@@ -115,6 +117,36 @@ struct MenuBarUIChecks {
             root.cacheDisplay(in: root.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])!.write(to: target.appendingPathComponent("menu-bar-\(name).png"))
         }
+        controller.show(relativeTo: anchor)
+        let openingFrame = surfaceFrame(controller)
+        let panelFrame = controller.window.frame
+        expect(controller.window.alphaValue < 0.02, "The first frame is placed before the panel becomes visible")
+        pump(0.10)
+        let intermediate = surfaceFrame(controller)
+        expect(controller.window.alphaValue > 0 && controller.window.alphaValue < 1,
+               "Opening renders an intermediate opacity")
+        expect(intermediate.minY < openingFrame.minY && intermediate.width > openingFrame.width
+               && sharesAnchor(intermediate, openingFrame), "Opening expands downward around the same anchor")
+        try snapshot("opening")
+        pump()
+        let settledFrame = surfaceFrame(controller)
+        expect(controller.window.alphaValue == 1 && settledFrame.minY < intermediate.minY,
+               "Opening settles at full opacity below its intermediate position")
+        expect(settledFrame.width > intermediate.width && sharesAnchor(settledFrame, openingFrame),
+               "The menu grows symmetrically and keeps its top edge fixed")
+        expect(controller.window.frame == panelFrame, "Scaling the surface preserves the native window frame")
+        activate(controller)
+        expect(controller.isShown && controller.window.isKeyWindow, "Popover opens and accepts keyboard focus")
+        expect(abs(controller.naturalContentSize.width - 380) < 1, "Keep the approved content width")
+        if #available(macOS 26.0, *) {
+            let glass = descendants(root).compactMap { $0 as? NSGlassEffectView }
+            expect(glass.count == 1 && glass[0].style == .regular
+                   && glass[0].cornerRadius == 24 && glass[0].contentView != nil,
+                   "A single native Liquid Glass surface contains the menu")
+        }
+        expect(controller.window.frame.minX >= screen.visibleFrame.minX && controller.window.frame.maxX <= screen.visibleFrame.maxX,
+               "Popover stays horizontally on screen")
+        let collapsed = controller.naturalContentSize.height
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             controller.window.appearance = NSAppearance(named: appearance)
             pump()
@@ -210,6 +242,39 @@ struct MenuBarUIChecks {
         controller.window.resignKey()
         pump()
         expect(!controller.isShown && closed == closesBeforeResign + 1, "Losing focus dismisses the menu")
+
+        controller.show(relativeTo: anchor)
+        pump()
+        activate(controller)
+        let closesBeforeToggle = closed
+        controller.shouldKeepOpenOnKeyLoss = { true }
+        controller.window.resignKey()
+        pump()
+        expect(controller.isShown && closed == closesBeforeToggle,
+               "The status button can take focus before delivering its toggle")
+        controller.performClose(nil)
+        expect(!controller.isShown && closed == closesBeforeToggle + 1,
+               "The second status click closes the menu exactly once")
+        expect(controller.window.isVisible, "Closing leaves the panel onscreen for the transition")
+        let closingStart = surfaceFrame(controller)
+        pump(0.08)
+        let closingFrame = surfaceFrame(controller)
+        let closingAlpha = controller.window.alphaValue
+        expect(closingAlpha > 0 && closingAlpha < 1, "Closing renders an intermediate opacity")
+        expect(closingFrame.minY > closingStart.minY && closingFrame.width < closingStart.width
+               && sharesAnchor(closingFrame, closingStart), "Closing folds upward around the same anchor")
+        try snapshot("closing")
+        controller.show(relativeTo: anchor)
+        expect(controller.isShown && surfaceFrame(controller) == closingFrame
+               && abs(controller.window.alphaValue - closingAlpha) < 0.08,
+               "A quick click reverses the close from the current frame and opacity")
+        pump()
+        expect(controller.isShown && controller.window.alphaValue == 1,
+               "A cancelled close cannot hide the reopened panel")
+        controller.performClose(nil)
+        pump()
+        expect(!controller.window.isVisible, "The window is ordered out after closing")
+        controller.shouldKeepOpenOnKeyLoss = nil
         // Each extra works independently of the original quick-actions group.
         var onlyExtras = MenuBarPreferences.defaults
         onlyExtras.showsRecentMaterial = false
@@ -358,8 +423,81 @@ struct MenuBarUIChecks {
         orderControl.mouseUp(with: dragEvent(.leftMouseUp, at: destination))
         pump()
         expect(editedOrder.first == .settings && editedOrder.count == 10, "Drag a new block across editor rows")
+
+        let fallback = MenuBarPopoverController(model: model, usesGlass: false, reduceMotion: { true })
+        fallback.show(relativeTo: anchor)
+        let fallbackFrame = surfaceFrame(fallback)
+        pump(0.07)
+        let fallbackSurfaces = descendants(fallback.window.contentView!).compactMap { $0 as? NSVisualEffectView }
+        expect(fallbackSurfaces.count == 1 && fallbackSurfaces[0].material == .popover
+               && fallbackSurfaces[0].maskImage != nil, "The older macOS fallback keeps its native blur and shape")
+        expect(surfaceFrame(fallback) == fallbackFrame && (0..<1).contains(fallback.window.alphaValue),
+               "Reduce Motion fades the menu without moving it")
+        fallback.performClose(nil, animated: false)
+
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        defer { NSStatusBar.system.removeStatusItem(statusItem) }
+        guard let statusButton = statusItem.button else { fatalError("System status button missing") }
+        statusButton.image = NSImage(systemSymbolName: "bolt.circle", accessibilityDescription: "Motion test")
+        let statusController = MenuBarPopoverController(
+            model: MenuBarPopoverModel(), nonactivating: true, reduceMotion: { false }
+        )
+        statusController.shouldKeepOpenOnKeyLoss = { true }
+        defer { statusController.performClose(nil, animated: false) }
+        let target = StatusMotionTarget { button in
+            if statusController.isShown {
+                statusController.performClose(button)
+            } else {
+                statusController.show(relativeTo: button)
+            }
+        }
+        statusButton.target = target
+        statusButton.action = #selector(StatusMotionTarget.toggle(_:))
+        pump(0.1)
+        expect(statusButton.window != nil, "The motion check uses an actual system menu-bar item")
+        let movingView = statusController.window.contentView!.subviews[0]
+        movingView.postsFrameChangedNotifications = true
+        var frames: [(frame: NSRect, opacity: CGFloat)] = []
+        let frameObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: movingView, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                frames.append((surfaceFrame(statusController), statusController.window.alphaValue))
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(frameObserver) }
+        statusButton.performClick(nil)
+        pump()
+        let statusRest = surfaceFrame(statusController)
+        let openingFrames = frames.filter { $0.opacity > 0.05 && $0.opacity < 0.95 }
+        expect(statusController.isShown && openingFrames.count > 1
+               && openingFrames.first!.frame.width < openingFrames.last!.frame.width
+               && openingFrames.allSatisfy {
+                   sharesAnchor($0.frame, statusRest) && $0.frame.minY > statusRest.minY
+               }, "Opening from the system menu bar expands down without horizontal drift")
+        frames.removeAll()
+        statusButton.performClick(nil)
+        pump()
+        let closingFrames = frames.filter { $0.opacity > 0.05 && $0.opacity < 0.95 }
+        expect(!closingFrames.isEmpty && closingFrames.allSatisfy {
+            sharesAnchor($0.frame, statusRest) && $0.frame.minY > statusRest.minY
+                && $0.frame.width < statusRest.width
+        }, "Closing from the system menu bar folds up without horizontal drift")
+        expect(!statusController.window.isVisible, "The system menu-bar panel closes at the end of the animation")
+        withExtendedLifetime(target) {}
         print("Native menu bar UI: \(checks) checks passed")
     }
+}
+
+@MainActor
+private final class StatusMotionTarget: NSObject {
+    let action: (NSStatusBarButton) -> Void
+
+    init(action: @escaping (NSStatusBarButton) -> Void) {
+        self.action = action
+    }
+
+    @objc func toggle(_ sender: NSStatusBarButton) { action(sender) }
 }
 
 private struct MenuBarEditorPreview: View {

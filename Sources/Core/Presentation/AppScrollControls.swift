@@ -62,10 +62,112 @@ struct AppScrollMetrics: Equatable {
     }
 }
 
-// Scroll geometry changes every frame. Only the indicator observes these values.
+// Scroll geometry changes every frame. Only the mask and indicator observe these values.
 @Observable final class AppScrollIndicatorState {
     var metrics = AppScrollMetrics.zero
     var isVisible = false
+    var fade = AppScrollFadeStrengths.clear
+
+    func setScrolling(_ isScrolling: Bool, reduceMotion: Bool) {
+        guard isVisible != isScrolling else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: isScrolling ? 0.08 : 0.24)) {
+            isVisible = isScrolling
+        }
+    }
+}
+
+struct AppScrollFadeStrengths: Equatable {
+    static let clear = Self(top: 0, bottom: 0)
+    let top: Double
+    let bottom: Double
+}
+
+/// A vertical list with independent, scroll-driven edge fading and indicator updates.
+/// The mask and indicator observe geometry in their own views so scrolling does
+/// not invalidate the list content or its rows.
+struct AppFadingScrollView<Content: View>: View {
+    private struct ScrollUpdate: Equatable {
+        let fade: AppScrollFadeStrengths
+        let indicatorMetrics: AppScrollMetrics?
+    }
+
+    var fadeLength: CGFloat = 17
+    var usesNativeIndicator = false
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scroll = AppScrollIndicatorState()
+
+    var body: some View {
+        ScrollView {
+            content()
+                .background {
+                    if !usesNativeIndicator { AppNativeScrollIndicatorHider() }
+                }
+        }
+        .scrollIndicators(usesNativeIndicator ? .automatic : .hidden)
+        .onScrollGeometryChange(for: ScrollUpdate.self) { geometry in
+            let metrics = AppScrollMetrics(geometry)
+            return ScrollUpdate(
+                fade: AppVerticalScrollEdgeMask.strengths(metrics: metrics, fadeLength: fadeLength),
+                indicatorMetrics: usesNativeIndicator ? nil : metrics
+            )
+        } action: { _, update in
+            if scroll.fade != update.fade { scroll.fade = update.fade }
+            if let metrics = update.indicatorMetrics, scroll.metrics != metrics {
+                scroll.metrics = metrics
+            }
+        }
+        .onScrollPhaseChange { _, phase in
+            guard !usesNativeIndicator else { return }
+            scroll.setScrolling(phase.isScrolling, reduceMotion: reduceMotion)
+        }
+        .mask {
+            AppVerticalScrollEdgeMask(fadeLength: fadeLength) { scroll.fade }
+        }
+        .overlay {
+            if !usesNativeIndicator {
+                AppScrollIndicatorOverlay(state: scroll, topInset: 0, bottomInset: 0)
+            }
+        }
+    }
+}
+
+struct AppVerticalScrollEdgeMask: View {
+    let fadeLength: CGFloat
+    let strengths: () -> AppScrollFadeStrengths
+
+    static func strengths(metrics: AppScrollMetrics, fadeLength: CGFloat) -> AppScrollFadeStrengths {
+        let travel = max(0, metrics.contentLength - metrics.containerLength)
+        guard metrics.containerLength > 0, travel > 0, fadeLength > 0 else { return .clear }
+        let distance = fadeLength
+        let offset = min(travel, max(0, metrics.offset))
+        return AppScrollFadeStrengths(
+            top: Double(min(1, offset / distance)),
+            bottom: Double(min(1, (travel - offset) / distance))
+        )
+    }
+
+    var body: some View {
+        let fade = strengths()
+        GeometryReader { proxy in
+            let edge = min(0.5, max(0, fadeLength) / max(1, proxy.size.height))
+            // Match the catalog’s eased transparency curve at both ends.
+            LinearGradient(stops: [
+                .init(color: .black.opacity(1 - fade.top), location: 0),
+                .init(color: .black.opacity(1 - fade.top * 0.92), location: edge * 0.18),
+                .init(color: .black.opacity(1 - fade.top * 0.52), location: edge * 0.48),
+                .init(color: .black.opacity(1 - fade.top * 0.12), location: edge * 0.77),
+                .init(color: .black, location: edge),
+                .init(color: .black, location: 1 - edge),
+                .init(color: .black.opacity(1 - fade.bottom * 0.12), location: 1 - edge * 0.77),
+                .init(color: .black.opacity(1 - fade.bottom * 0.52), location: 1 - edge * 0.48),
+                .init(color: .black.opacity(1 - fade.bottom * 0.92), location: 1 - edge * 0.18),
+                .init(color: .black.opacity(1 - fade.bottom), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 struct AppScrollIndicatorOverlay: View {

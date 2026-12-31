@@ -1,16 +1,26 @@
 import AppKit
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @ObservedObject var mainModel: MainWindowModel
     @ObservedObject var model: LibraryViewModel
-    @ObservedObject var offlineDownloadManager: OfflineDownloadManager
+    let offlineDownloadManager: OfflineDownloadManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var magnetFieldIsFocused: Bool
     @State private var searchFieldIsFocused = false
-    @State private var visualScroll = AppScrollIndicatorState()
+    @State private var completedDownloads: [OfflineDownloadRecord] = []
+    @State private var hasActiveCompletion = false
+    @State private var isResolvingDrop = false
+    @State private var listWidth: CGFloat = 314
+    @GestureState private var listWidthDrag: CGFloat = 0
+    @State private var compactHeaderHeight: CGFloat = 82
+    @State private var compactFooterHeight: CGFloat = 40
+    @State private var compactScrollIndicator = AppScrollIndicatorState()
 
     private let libraryContentInset: CGFloat = 14
+    private let compactFadeLength: CGFloat = 17
 
     private var texts: LibraryTexts {
         LibraryTexts(language: mainModel.language)
@@ -56,6 +66,15 @@ struct LibraryView: View {
         .onDisappear {
             model.stopPolling()
         }
+        .onReceive(offlineDownloadManager.$completedDownloads.removeDuplicates()) {
+            completedDownloads = $0
+        }
+        .onReceive(offlineDownloadManager.$state.map { state in
+            if case .completed = state { return true }
+            return false
+        }.removeDuplicates()) {
+            hasActiveCompletion = $0
+        }
         .onDrop(
             of: [UTType.fileURL.identifier],
             isTargeted: $model.isDropTargeted,
@@ -87,43 +106,117 @@ struct LibraryView: View {
     }
 
     private var libraryContent: some View {
-        Group {
+        let torrents = mainModel.isServerAvailable ? model.filteredTorrents : []
+        let preview = model.filterTorrents(mainModel.libraryScrollPreview)
+        return Group {
             if model.displayMode == .compact {
-                HSplitView {
-                    torrentListPanel
-                        .frame(minWidth: 280, idealWidth: 314)
+                GeometryReader { proxy in
+                    let dividerWidth: CGFloat = 8
+                    let maximumWidth = max(300, proxy.size.width - 490 - dividerWidth)
+                    let baseWidth = min(listWidth, maximumWidth)
+                    let width = min(max(300, baseWidth + listWidthDrag), maximumWidth)
+                    HStack(spacing: 0) {
+                        torrentListPanel(torrents, preview: preview)
+                            .frame(width: width)
 
-                    torrentDetailPanel
-                        .frame(minWidth: 490, maxWidth: .infinity)
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(width: 1)
+                            .frame(width: dividerWidth)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(coordinateSpace: .global)
+                                .updating($listWidthDrag) { value, offset, _ in offset = value.translation.width }
+                                .onEnded { value in
+                                    listWidth = min(max(300, baseWidth + value.translation.width), maximumWidth)
+                                })
+                            .onHover { inside in
+                                (inside ? NSCursor.resizeLeftRight : NSCursor.arrow).set()
+                            }
+                            .accessibilityLabel(mainModel.language == .russian ? "Ширина списка" : "List width")
+                            .accessibilityValue("\(Int(width))")
+                            .accessibilityAdjustableAction { direction in
+                                switch direction {
+                                case .increment: listWidth = min(baseWidth + 16, maximumWidth)
+                                case .decrement: listWidth = max(baseWidth - 16, 300)
+                                @unknown default: break
+                                }
+                            }
+
+                        torrentDetailPanel
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             } else {
-                visualLibrary
+                visualLibrary(torrents, preview: preview)
             }
         }
         .frame(maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private var torrentListPanel: some View {
-        let torrents = model.filteredTorrents
-
-        VStack(spacing: 0) {
-            compactLibraryHeader
-                .padding(.bottom, 12)
-
+    private func torrentListPanel(_ torrents: [NativeTorrent], preview: [NativeTorrent]) -> some View {
+        ZStack {
             Group {
-                if !mainModel.isServerAvailable {
+                if !mainModel.isServerAvailable && mainModel.libraryScrollPreview.isEmpty {
                     serverUnavailable
-                } else if torrents.isEmpty {
+                        .padding(.top, compactHeaderHeight)
+                        .padding(.bottom, compactFooterHeight)
+                } else if torrents.isEmpty && preview.isEmpty {
                     emptyLibrary
+                        .padding(.top, compactHeaderHeight)
+                        .padding(.bottom, compactFooterHeight)
                 } else {
-                    compactTorrentList(torrents)
+                    ScrollView {
+                        LazyVStack(spacing: 6) {
+                            torrentRows(torrents, preview: preview)
+                        }
+                        .padding(.top, compactHeaderHeight)
+                        .padding(.bottom, compactFooterHeight)
+                        .padding(.vertical, 2)
+                        .background { AppNativeScrollIndicatorHider() }
+                    }
+                    .scrollIndicators(.hidden)
+                    .onScrollGeometryChange(for: AppScrollMetrics.self) { geometry in
+                        AppScrollMetrics(geometry)
+                    } action: { _, metrics in
+                        compactScrollIndicator.metrics = metrics
+                    }
+                    .onScrollPhaseChange { _, phase in
+                        compactScrollIndicator.setScrolling(phase.isScrolling, reduceMotion: reduceMotion)
+                    }
+                    .mask {
+                        AppScrollContentMask(
+                            topInset: compactHeaderHeight,
+                            bottomInset: compactFooterHeight,
+                            fadeLength: compactFadeLength
+                        )
+                    }
+                    .overlay {
+                        AppScrollIndicatorOverlay(
+                            state: compactScrollIndicator,
+                            topInset: compactHeaderHeight,
+                            bottomInset: compactFooterHeight
+                        )
+                    }
+                    .onDisappear {
+                        compactScrollIndicator.isVisible = false
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            compactLibraryFooter
-                .padding(.top, 12)
+            VStack(spacing: 0) {
+                compactLibraryHeader
+                    .padding(.bottom, compactFadeLength)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        if $0 > 0 { compactHeaderHeight = $0 }
+                    }
+                Spacer(minLength: 0)
+                compactLibraryFooter
+                    .padding(.top, compactFadeLength)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        if $0 > 0 { compactFooterHeight = $0 }
+                    }
+            }
         }
         .padding(.horizontal, libraryContentInset)
         .padding(.top, 14)
@@ -135,33 +228,6 @@ struct LibraryView: View {
                         dash: [6, 4]
                     ))
             }
-        }
-    }
-
-    private func compactTorrentList(_ torrents: [NativeTorrent]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 6) {
-                ForEach(torrents) { torrent in
-                    TorrentLibraryRow(
-                        torrent: torrent,
-                        metadata: model.metadata(for: torrent),
-                        language: mainModel.language,
-                        isSelected: model.selectedTorrentIDs.contains(torrent.id),
-                        isDownloaded: model.isTorrentDownloaded(torrent)
-                    ) {
-                        select(torrent)
-                    }
-                    .contextMenu {
-                        TorrentContextMenu(
-                            torrent: torrent,
-                            model: model,
-                            offlineDownloadManager: offlineDownloadManager,
-                            language: mainModel.language
-                        )
-                    }
-                }
-            }
-            .padding(.vertical, 2)
         }
     }
 
@@ -244,7 +310,7 @@ struct LibraryView: View {
                         .controlSize(.small)
                     Text(texts.adding)
                 } else {
-                    Text(texts.itemCount(model.torrents.count))
+                    Text(texts.itemCount(model.torrents.count + mainModel.libraryScrollPreview.count))
                 }
 
                 Spacer()
@@ -257,7 +323,7 @@ struct LibraryView: View {
         .padding(.bottom, 14)
     }
 
-    private var visualLibrary: some View {
+    private func visualLibrary(_ torrents: [NativeTorrent], preview: [NativeTorrent]) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Label(texts.library, systemImage: "film.stack")
@@ -300,12 +366,12 @@ struct LibraryView: View {
 
             Divider()
 
-            if !mainModel.isServerAvailable {
+            if !mainModel.isServerAvailable && mainModel.libraryScrollPreview.isEmpty {
                 serverUnavailable
-            } else if model.filteredTorrents.isEmpty {
+            } else if torrents.isEmpty && preview.isEmpty {
                 emptyLibrary
             } else {
-                ScrollView {
+                AppFadingScrollView(fadeLength: 42) {
                     if model.displayMode == .posters {
                         LazyVGrid(
                             // Let the adaptive columns consume the complete
@@ -313,88 +379,73 @@ struct LibraryView: View {
                             columns: [GridItem(.adaptive(minimum: 150), spacing: 14)],
                             spacing: 16
                         ) {
-                            ForEach(model.filteredTorrents) { torrent in
-                                TorrentPosterCard(
-                                    torrent: torrent,
-                                    metadata: model.metadata(for: torrent),
-                                    language: mainModel.language,
-                                    isSelected: model.selectedTorrentIDs.contains(torrent.id),
-                                    isDownloaded: model.isTorrentDownloaded(torrent),
-                                    select: { select(torrent) },
-                                    play: {
-                                        model.playFirstFile(
-                                            in: torrent,
-                                            language: mainModel.language
-                                        )
-                                    }
-                                )
-                                .contextMenu {
-                                    TorrentContextMenu(
-                                        torrent: torrent,
-                                        model: model,
-                                        offlineDownloadManager: offlineDownloadManager,
-                                        language: mainModel.language
-                                    )
-                                }
-                            }
+                            torrentRows(torrents, preview: preview)
                         }
                         .padding(libraryContentInset)
-                        .background {
-                            AppNativeScrollIndicatorHider()
-                        }
                     } else {
                         LazyVStack(spacing: 12) {
-                            ForEach(model.filteredTorrents) { torrent in
-                                TorrentLargeCard(
-                                    torrent: torrent,
-                                    metadata: model.metadata(for: torrent),
-                                    language: mainModel.language,
-                                    translationMode: mainModel.overviewTranslationMode,
-                                    isSelected: model.selectedTorrentIDs.contains(torrent.id),
-                                    isDownloaded: model.isTorrentDownloaded(torrent),
-                                    select: { select(torrent) },
-                                    play: {
-                                        model.playFirstFile(
-                                            in: torrent,
-                                            language: mainModel.language
-                                        )
-                                    }
-                                )
-                                .contextMenu {
-                                    TorrentContextMenu(
-                                        torrent: torrent,
-                                        model: model,
-                                        offlineDownloadManager: offlineDownloadManager,
-                                        language: mainModel.language
-                                    )
-                                }
-                            }
+                            torrentRows(torrents, preview: preview)
                         }
                         .padding(libraryContentInset)
-                        .background {
-                            AppNativeScrollIndicatorHider()
-                        }
                     }
-                }
-                .scrollIndicators(.hidden)
-                .onScrollGeometryChange(for: AppScrollMetrics.self) { geometry in
-                    AppScrollMetrics(geometry)
-                } action: { _, metrics in
-                    visualScroll.metrics = metrics
-                }
-                .onScrollPhaseChange { _, phase in
-                    withAnimation(.easeOut(duration: phase.isScrolling ? 0.08 : 0.24)) {
-                        visualScroll.isVisible = phase.isScrolling
-                    }
-                }
-                .overlay {
-                    AppScrollIndicatorOverlay(
-                        state: visualScroll,
-                        topInset: 0,
-                        bottomInset: 0
-                    )
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func torrentRows(_ torrents: [NativeTorrent], preview: [NativeTorrent]) -> some View {
+        ForEach(torrents) { torrent in
+            let hasDownloads = !completedDownloads.isEmpty || hasActiveCompletion
+            torrentRow(
+                torrent,
+                metadata: model.metadata(for: torrent),
+                isSelected: model.selectedTorrentIDs.contains(torrent.id),
+                isDownloaded: hasDownloads && model.isTorrentDownloaded(torrent),
+                select: { select(torrent) },
+                play: { model.playFirstFile(in: torrent, language: mainModel.language) }
+            )
+            .contextMenu {
+                TorrentContextMenu(
+                    torrent: torrent,
+                    model: model,
+                    offlineDownloadManager: offlineDownloadManager,
+                    language: mainModel.language
+                )
+            }
+        }
+        ForEach(preview) { torrent in
+            torrentRow(torrent, metadata: nil, isSelected: false, isDownloaded: false, select: {}, play: {})
+                .disabled(true)
+        }
+    }
+
+    @ViewBuilder
+    private func torrentRow(
+        _ torrent: NativeTorrent,
+        metadata: LibraryMetadata?,
+        isSelected: Bool,
+        isDownloaded: Bool,
+        select: @escaping () -> Void,
+        play: @escaping () -> Void
+    ) -> some View {
+        switch model.displayMode {
+        case .compact:
+            TorrentLibraryRow(
+                torrent: torrent, metadata: metadata, language: mainModel.language,
+                isSelected: isSelected, isDownloaded: isDownloaded, action: select
+            )
+        case .posters:
+            TorrentPosterCard(
+                torrent: torrent, metadata: metadata, language: mainModel.language,
+                isSelected: isSelected, isDownloaded: isDownloaded, select: select, play: play
+            )
+        case .cards:
+            TorrentLargeCard(
+                torrent: torrent, metadata: metadata, language: mainModel.language,
+                translationMode: mainModel.overviewTranslationMode,
+                isSelected: isSelected, isDownloaded: isDownloaded, select: select, play: play
+            )
         }
     }
 
@@ -508,37 +559,34 @@ struct LibraryView: View {
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        var accepted = false
+        let fileProviders = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }
+        guard mainModel.isServerAvailable, !model.isAdding, !isResolvingDrop, !fileProviders.isEmpty else {
+            return false
+        }
 
-        for provider in providers
-        where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            accepted = true
-            provider.loadItem(
-                forTypeIdentifier: UTType.fileURL.identifier,
-                options: nil
-            ) { item, _ in
-                let url: URL?
-                if let value = item as? URL {
-                    url = value
-                } else if let data = item as? Data {
-                    url = URL(dataRepresentation: data, relativeTo: nil)
-                } else {
-                    url = nil
+        isResolvingDrop = true
+        Task { @MainActor in
+            defer { isResolvingDrop = false }
+            var urls: [URL] = []
+            for provider in fileProviders {
+                let url: URL? = await withCheckedContinuation { continuation in
+                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                        let resolved = (item as? URL) ?? (item as? Data).flatMap {
+                            URL(dataRepresentation: $0, relativeTo: nil)
+                        }
+                        continuation.resume(returning: resolved)
+                    }
                 }
-
-                guard
-                    let url,
-                    url.pathExtension.lowercased() == "torrent"
-                else {
-                    return
-                }
-
-                DispatchQueue.main.async {
-                    model.addTorrentFiles([url], language: mainModel.language)
+                if let url, url.isFileURL, url.pathExtension.lowercased() == "torrent" {
+                    urls.append(url)
                 }
             }
+            guard mainModel.isServerAvailable else { return }
+            model.addTorrentFiles(urls, language: mainModel.language)
         }
-        return accepted
+        return true
     }
 
     private func select(_ torrent: NativeTorrent) {

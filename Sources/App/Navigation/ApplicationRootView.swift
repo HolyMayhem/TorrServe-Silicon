@@ -30,7 +30,7 @@ struct ApplicationRootView: View {
                 libraryModel: libraryModel,
                 selection: selection
             )
-            .navigationSplitViewColumnWidth(ideal: 210)
+            .navigationSplitViewColumnWidth(min: 210, ideal: 210, max: 210)
         } detail: {
             VStack(spacing: 0) {
                 if !catalogIsActive {

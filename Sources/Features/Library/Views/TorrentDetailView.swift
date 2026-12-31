@@ -151,7 +151,7 @@ struct TorrentDetailView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
+                AppFadingScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(torrent.allFiles, id: \.stableID) { file in
                             TorrentFileRow(
@@ -264,6 +264,30 @@ struct TorrentDetailView: View {
     }
 
     private var statistics: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                transferStatistics
+                metadataStatusBadge.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                torrentStatus.fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    transferStatistics
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    metadataStatusBadge
+                    Spacer(minLength: 0)
+                    torrentStatus
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var transferStatistics: some View {
         HStack(spacing: 8) {
             statBadge(
                 "\(texts.seeds) \(torrent.connectedSeeders)",
@@ -277,12 +301,15 @@ struct TorrentDetailView: View {
                 LibraryFormat.speed(torrent.downloadSpeed),
                 systemImage: "arrow.down.circle.fill"
             )
-            metadataStatusBadge
-            Spacer()
-            Text(texts.status(for: torrent))
-                .font(.caption)
-                .foregroundStyle(torrent.isActive ? Color.green : .secondary)
         }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var torrentStatus: some View {
+        Text(texts.status(for: torrent))
+            .font(.caption)
+            .foregroundStyle(torrent.isActive ? Color.green : .secondary)
+            .lineLimit(1)
     }
 
     private var offlineDownloadProgress: OfflineDownloadProgress? {

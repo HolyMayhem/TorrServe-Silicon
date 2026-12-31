@@ -120,7 +120,14 @@ struct SettingsView: View {
     }
 
     private var applicationSection: some View {
-        settingsSection(title: model.language == .russian ? "Запуск и поведение" : "Startup & Behavior") {
+        let isRussian = model.language == .russian
+        let dockHelp = isRussian
+            ? "Закреплённый ярлык может остаться в Dock. Чтобы убрать его, нажмите на него правой кнопкой и выберите «Параметры → Удалить из Dock»."
+            : "A pinned shortcut can remain in the Dock. To remove it, right-click it and choose Options → Remove from Dock."
+        return settingsSection(
+            title: isRussian ? "Запуск и поведение" : "Startup & Behavior",
+            footer: model.hideDockIcon ? dockHelp : nil
+        ) {
             toggleRow(
                 texts.launchAtLogin,
                 keyPath: \.launchAtLogin,

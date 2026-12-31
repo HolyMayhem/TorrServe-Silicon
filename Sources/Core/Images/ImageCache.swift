@@ -122,21 +122,30 @@ final class CachedImageLoader: ObservableObject {
     @Published private(set) var isLoading = false
 
     private let cache: ImageCache
+    private var currentURL: URL?
+    private var loadRevision = 0
 
     init(cache: ImageCache = .shared) {
         self.cache = cache
     }
 
     func load(_ url: URL?) async {
-        image = nil
+        guard !Task.isCancelled else { return }
+        if currentURL == url, image != nil { return }
+        currentURL = url
+        loadRevision &+= 1
+        let revision = loadRevision
+        if image != nil { image = nil }
         guard let url else {
-            isLoading = false
+            if isLoading { isLoading = false }
             return
         }
 
-        isLoading = true
-        defer { isLoading = false }
-        image = try? await cache.image(for: url)
+        if !isLoading { isLoading = true }
+        let loadedImage = try? await cache.image(for: url)
+        guard revision == loadRevision else { return }
+        if !Task.isCancelled { image = loadedImage }
+        isLoading = false
     }
 }
 

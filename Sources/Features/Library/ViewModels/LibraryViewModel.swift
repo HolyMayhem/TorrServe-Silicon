@@ -73,9 +73,13 @@ final class LibraryViewModel: ObservableObject {
     }
 
     var filteredTorrents: [NativeTorrent] {
+        filterTorrents(torrents)
+    }
+
+    func filterTorrents(_ values: [NativeTorrent]) -> [NativeTorrent] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return torrents }
-        return torrents.filter {
+        guard !query.isEmpty else { return values }
+        return values.filter {
             $0.displayTitle.localizedCaseInsensitiveContains(query)
                 || $0.category.localizedCaseInsensitiveContains(query)
         }
@@ -275,6 +279,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func addMagnet(language: AppLanguage) {
+        guard !isAdding else { return }
         let value = magnetInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.lowercased().hasPrefix("magnet:?") else {
             alert = AppAlert(
@@ -305,7 +310,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func addTorrentFiles(_ urls: [URL], language: AppLanguage) {
-        guard !urls.isEmpty else { return }
+        guard !urls.isEmpty, !isAdding else { return }
         isAdding = true
 
         Task {

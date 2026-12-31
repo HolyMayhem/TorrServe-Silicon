@@ -123,7 +123,7 @@ struct OfflineDownloadsView: View {
 
     private var compactLibrary: some View {
         HStack(spacing: 0) {
-            ScrollView {
+            AppFadingScrollView(usesNativeIndicator: true) {
                 LazyVStack(spacing: 6) {
                     ForEach(groups) { group in
                         OfflineMediaCard(group: group, mode: .compact, language: language, isSelected: group.id == selectedGroupID) {
@@ -144,7 +144,7 @@ struct OfflineDownloadsView: View {
     }
 
     private var gallery: some View {
-        ScrollView {
+        AppFadingScrollView(fadeLength: 42, usesNativeIndicator: true) {
             if displayMode == .posters {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 14)], spacing: 14) {
                     ForEach(groups) { group in
@@ -164,7 +164,7 @@ struct OfflineDownloadsView: View {
     }
 
     private func mediaDetail(_ group: OfflineMediaGroup) -> some View {
-        ScrollView {
+        AppFadingScrollView(usesNativeIndicator: true) {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top, spacing: 18) {
                     OfflineMediaArtwork(group: group)

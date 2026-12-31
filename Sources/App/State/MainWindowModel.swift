@@ -127,12 +127,14 @@ final class MainWindowModel: ObservableObject {
                 simulatesCatalogTMDBOutage = false
                 simulatesCatalogCUBOutage = false
                 previewsNewYearEffect = false
+                setLibraryScrollPreview(nil)
             }
         }
     }
     @Published var simulatesCatalogTMDBOutage = false
     @Published var simulatesCatalogCUBOutage = false
     @Published var previewsNewYearEffect = false
+    @Published private(set) var libraryScrollPreview: [NativeTorrent] = []
     @Published var canPreviewWhatsNew = false
     @Published var whatsNewPreviewError: String?
     @Published var olderMatrixReleases: [TorrServerDowngradeRelease] = []
@@ -174,6 +176,16 @@ final class MainWindowModel: ObservableObject {
     @Published var isLoadingServerSettings = false
     @Published var isSavingServerSettings = false
     @Published var hasLoadedServerSettings = false
+
+    func setLibraryScrollPreview(_ size: LibraryScrollPreviewSize?) {
+        if let size {
+            guard developerMenuEnabled else { return }
+            libraryScrollPreview = size.torrents(language: language)
+            selectedSection = .library
+        } else if !libraryScrollPreview.isEmpty {
+            libraryScrollPreview = []
+        }
+    }
 
     var effectiveStatusKind: MainStatusKind {
         serverConnectionIssue == nil ? statusKind : .failed

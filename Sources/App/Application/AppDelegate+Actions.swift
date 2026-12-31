@@ -395,16 +395,13 @@ extension AppDelegate {
         if window == nil {
             buildWindow()
         }
-        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     @objc func showMainWindow(_ sender: Any?) {
-        if window == nil {
-            buildWindow()
-        }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        ensureWindowForCommand()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -442,10 +439,13 @@ extension AppDelegate {
             preferences.sectionOrder
         )
 
-        if !normalized.isIconVisible && mainWindowModel.hideDockIcon {
+        if !normalized.isIconVisible && NSApp.activationPolicy() == .accessory {
+            guard applyActivationPolicy(hideDockIcon: false, keepingWindowVisible: true) else {
+                mainWindowModel.menuBarPreferences = menuBarPreferencesStore.load()
+                showDockModeError()
+                return
+            }
             UserDefaults.standard.set(false, forKey: hideDockIconKey)
-            mainWindowModel.hideDockIcon = false
-            applyActivationPolicy(keepingWindowVisible: true)
         }
 
         menuBarPreferencesStore.save(normalized)
@@ -467,9 +467,22 @@ extension AppDelegate {
             preferences.isIconVisible = true
             setMenuBarPreferences(preferences)
         }
-        UserDefaults.standard.set(enabled, forKey: hideDockIconKey)
-        applyActivationPolicy(keepingWindowVisible: true)
+        if applyActivationPolicy(hideDockIcon: enabled, keepingWindowVisible: true) {
+            UserDefaults.standard.set(enabled, forKey: hideDockIconKey)
+        } else {
+            showDockModeError()
+        }
         updateUI(for: processController.state)
+    }
+
+    private func showDockModeError() {
+        let isRussian = currentLanguage == .russian
+        showAlert(
+            title: isRussian ? "Не удалось изменить режим Dock" : "Could not change Dock mode",
+            message: isRussian
+                ? "macOS не применила запрошенный режим. Попробуйте переключить его ещё раз."
+                : "macOS did not apply the requested mode. Try switching it again."
+        )
     }
 
     func setLanguage(_ language: AppLanguage) {
@@ -799,18 +812,20 @@ extension AppDelegate {
         ])
     }
 
-    func applyActivationPolicy(keepingWindowVisible: Bool = false) {
-        let shouldHideDockIcon = UserDefaults.standard.bool(forKey: hideDockIconKey)
-        let shouldRestoreWindow = keepingWindowVisible && window?.isVisible == true
-        NSApp.setActivationPolicy(shouldHideDockIcon ? .accessory : .regular)
-
-        guard shouldRestoreWindow else { return }
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil else { return }
-            NSApp.activate(ignoringOtherApps: true)
-            self.window.orderFrontRegardless()
-            self.window.makeKey()
+    @discardableResult
+    func applyActivationPolicy(hideDockIcon: Bool? = nil, keepingWindowVisible: Bool = false) -> Bool {
+        let shouldHideDockIcon = hideDockIcon ?? UserDefaults.standard.bool(forKey: hideDockIconKey)
+        let policy: NSApplication.ActivationPolicy = shouldHideDockIcon ? .accessory : .regular
+        if NSApp.activationPolicy() != policy {
+            let windowToKeep = (keepingWindowVisible && NSApp.isActive) ? NSApp.keyWindow : nil
+            if NSApp.setActivationPolicy(policy),
+               let windowToKeep, windowToKeep === window || windowToKeep === settingsWindow,
+               !windowToKeep.isMiniaturized {
+                windowToKeep.makeKeyAndOrderFront(nil)
+            }
         }
+        let actualPolicy = NSApp.activationPolicy()
+        mainWindowModel.hideDockIcon = actualPolicy == .accessory
+        return actualPolicy == policy
     }
 }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "media-catalog-2.10",
+  "id": "library-playlists-jackett-45",
   "enabled": false,
   "showOnFreshInstall": true,
-  "build": 43,
+  "build": 45,
   "detailsURL": "https://github.com/HolyMayhem/TorrServe-Silicon/releases",
   "localizations": {
     "ru": {
@@ -12,19 +12,24 @@
       "detailsTitle": "Полный список изменений",
       "features": [
         {
-          "symbol": "film",
-          "title": "Каталог фильмов и сериалов",
-          "body": "Смотрите подборки, ищите по названию или жанру и переходите к раздачам прямо из карточки."
+          "symbol": "magnifyingglass",
+          "title": "Jackett и поиск раздач",
+          "body": "Подключайте Jackett без API-ключа, если сервер его не требует. Автоматический режим переключает публичные серверы при сбоях."
         },
         {
-          "symbol": "arrow.triangle.2.circlepath",
-          "title": "Автоматическое подключение",
-          "body": "В режиме «Авто» каталог пробует CUB, если TMDB недоступен. Если оба источника недоступны, приложение показывает причину."
+          "symbol": "list.bullet.rectangle",
+          "title": "Плейлисты в библиотеке",
+          "body": "Запускайте плейлист с начала или с последней по порядку отметки MatriX. Скачанные файлы открываются локально."
         },
         {
-          "symbol": "wrench.and.screwdriver",
-          "title": "Улучшения поиска раздач",
-          "body": "Прокрутка длинных списков стала плавнее. Исправили скачивание и добавление раздач из Jackett."
+          "symbol": "rectangle.split.2x1",
+          "title": "Обновлённая библиотека",
+          "body": "Меняйте размер окна и ширину панелей. Прокрутка стала плавнее, а полные имена файлов доступны при наведении."
+        },
+        {
+          "symbol": "heart.fill",
+          "title": "Спасибо, @puzzzik!",
+          "body": "За предложенные улучшения и вклад в развитие TorrServe Silicon."
         }
       ]
     },
@@ -34,19 +39,24 @@
       "detailsTitle": "Full release notes",
       "features": [
         {
-          "symbol": "film",
-          "title": "Movie and TV catalog",
-          "body": "Explore collections, search by title or genre, and find torrents right from the details page."
+          "symbol": "magnifyingglass",
+          "title": "Jackett and torrent search",
+          "body": "Connect to Jackett without an API key when the server does not require one. Auto mode switches public servers when a server fails."
         },
         {
-          "symbol": "arrow.triangle.2.circlepath",
-          "title": "Automatic connection",
-          "body": "In Auto mode, the catalog tries CUB when TMDB is unavailable. If both sources fail, the app shows why."
+          "symbol": "list.bullet.rectangle",
+          "title": "Library playlists",
+          "body": "Start a playlist from the beginning or the furthest viewed mark in MatriX. Downloaded files play locally."
         },
         {
-          "symbol": "wrench.and.screwdriver",
-          "title": "Torrent search improvements",
-          "body": "Long result lists scroll more smoothly. Fixed downloading and adding torrents from Jackett."
+          "symbol": "rectangle.split.2x1",
+          "title": "An improved library",
+          "body": "Resize the window and adjust panel widths. Scrolling is smoother, and hovering over a filename reveals its full name."
+        },
+        {
+          "symbol": "heart.fill",
+          "title": "Thank you, @puzzzik!",
+          "body": "For proposing and contributing improvements to TorrServe Silicon."
         }
       ]
     }
